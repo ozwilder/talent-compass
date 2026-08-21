@@ -1,0 +1,822 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { ChangeEvent } from 'react'
+import {
+  CalendarDays, Check, ChevronDown, ChevronRight, CircleAlert,
+  ClipboardCheck, CloudUpload, FileText, Flag, Home, LayoutDashboard,
+  Menu, MessageSquareText, MoreHorizontal, Pencil, Plus, Search,
+  ShieldCheck, Sparkles, Target, Trash2, TrendingUp, Upload, Users, X,
+} from 'lucide-react'
+import {
+  PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart,
+  ResponsiveContainer, Tooltip,
+} from 'recharts'
+import './App.css'
+import { talentData } from './dataLayer'
+import { exportTalentWorkbook } from './exportWorkbook'
+import { importTalentWorkbook } from './workbook'
+import type { FeedbackEntry, Person, Profile } from './workbook'
+
+const people: Person[] = [
+  { id: 1, name: 'Alex Morgan', initials: 'AM', role: 'Senior Product Manager', level: 'Level 64', tenureMonths: 38, lastRewardPercent: 100, discipline: 'Product Management', status: 'On track', goals: '4 of 5', actions: 2, updated: 'Aug 18', accent: '#7867d9' },
+  { id: 2, name: 'Jamie Chen', initials: 'JC', role: 'Principal Software Engineer', level: 'Level 65', tenureMonths: 72, lastRewardPercent: 140, discipline: 'Engineering', status: 'Connect due', goals: '3 of 4', actions: 1, updated: 'Aug 12', accent: '#268f83' },
+  { id: 3, name: 'Priya Rao', initials: 'PR', role: 'Senior Designer', level: 'Level 63', tenureMonths: 45, lastRewardPercent: 100, discipline: 'Design', status: 'On track', goals: '5 of 5', actions: 0, updated: 'Aug 17', accent: '#bd6a37' },
+  { id: 4, name: 'Sam Rivera', initials: 'SR', role: 'Software Engineer II', level: 'Level 62', tenureMonths: 18, lastRewardPercent: 70, discipline: 'Engineering', status: 'Needs attention', goals: '2 of 5', actions: 3, updated: 'Aug 08', accent: '#5072ad' },
+  { id: 5, name: 'Taylor Brooks', initials: 'TB', role: 'Product Marketing Manager', level: 'Level 63', tenureMonths: 30, lastRewardPercent: 100, discipline: 'Marketing', status: 'On track', goals: '4 of 4', actions: 1, updated: 'Aug 15', accent: '#9b5e91' },
+]
+
+const dimensions = ['NPS', 'Clarity', 'Strategy', 'Quality', 'Help Other', 'Build on Other', 'Delivery']
+type EvidenceInput = {
+  category: string
+  classification: 'positive' | 'improve' | 'promotion'
+  description: string
+  score: number | null
+  date: string
+}
+
+const makeAssessment = (scores: number[], evidence: number[]) => dimensions.map((dimension, index) => ({
+  dimension,
+  current: scores[index],
+  next: Math.max(2.8, scores[index] - .7),
+  evidence: evidence[index],
+  label: scores[index] >= 4 ? 'Frequently exceeds' : scores[index] >= 3 ? 'Meets' : 'Partially meets',
+}))
+
+const profiles: Record<number, Profile> = {
+  1: {
+    assessment: makeAssessment([4.2, 4.1, 4.3, 4.0, 3.9, 3.6, 4.4], [5, 6, 8, 6, 4, 3, 7]),
+    positive: [
+      'Reframed product strategy around customer risk reduction, aligning three partner teams.',
+      'Shipped priority workflow two weeks early with strong quality and security outcomes.',
+      'Created a planning model now reused across the broader organization.',
+    ],
+    improve: [
+      'Make success measures explicit earlier in the planning cycle.',
+      'Delegate execution ownership to create more leverage for the team.',
+      'Build a more consistent cadence for documenting stakeholder feedback.',
+    ],
+    promotion: [
+      'Sustained cross-team influence on ambiguous, high-impact initiatives.',
+      'Demonstrates next-level scope in strategy and stakeholder alignment.',
+      'Gap: broaden evidence of organization-wide talent development.',
+    ],
+    readiness: 'Developing evidence',
+    employeeActions: [['Define H1 outcome measures', 'Aug 28', 'In progress'], ['Request partner feedback', 'Sep 04', 'Not started']],
+    managerCommitments: [['Create leadership opportunity', 'Aug 25', 'In progress'], ['Schedule next-level role review', 'Sep 10', 'Not started']],
+  },
+  2: {
+    assessment: makeAssessment([3.8, 3.7, 4.2, 4.6, 4.1, 3.8, 4.4], [5, 5, 7, 9, 6, 4, 8]),
+    positive: [
+      'Reduced service incidents by 31% through a multi-quarter reliability program.',
+      'Led the security review for a high-risk platform migration with no launch blockers.',
+      'Mentored four engineers and established reusable incident-response practices.',
+    ],
+    improve: [
+      'Translate deep technical decisions into clearer executive-level narratives.',
+      'Expand influence from the immediate engineering group to adjacent product areas.',
+      'Create stronger evidence of applied AI experimentation.',
+    ],
+    promotion: [
+      'Consistently owns technically ambiguous work at broad organizational scope.',
+      'Strong evidence in quality, security, and engineering leadership.',
+      'Gap: demonstrate sustained strategic influence outside the core platform.',
+    ],
+    readiness: 'Developing evidence',
+    employeeActions: [['Publish reliability strategy', 'Aug 27', 'In progress'], ['Lead cross-org architecture forum', 'Sep 15', 'Not started']],
+    managerCommitments: [['Secure executive presentation slot', 'Aug 29', 'In progress'], ['Identify AI engineering sponsor', 'Sep 05', 'Not started']],
+  },
+  3: {
+    assessment: makeAssessment([4.1, 4.5, 4.0, 4.4, 4.3, 4.2, 4.0], [6, 8, 6, 8, 7, 6, 5]),
+    positive: [
+      'Simplified a complex security workflow, improving task completion in usability studies.',
+      'Built a shared design system pattern adopted by three product areas.',
+      'Used AI-assisted prototyping to shorten concept validation from weeks to days.',
+    ],
+    improve: [
+      'Increase measurable post-launch evidence beyond qualitative customer feedback.',
+      'Build more direct partnership with engineering during early feasibility work.',
+      'Strengthen security-specific design evidence for the current cycle.',
+    ],
+    promotion: [
+      'Creates leverage through reusable patterns and cross-team design leadership.',
+      'Strong next-level evidence in craft, learning, and organizational influence.',
+      'Gap: connect design outcomes to sustained business measures over time.',
+    ],
+    readiness: 'Evidence supports readiness',
+    employeeActions: [['Define adoption telemetry', 'Aug 31', 'In progress'], ['Document design-system impact', 'Sep 07', 'Not started']],
+    managerCommitments: [['Arrange portfolio calibration', 'Aug 26', 'In progress'], ['Collect partner testimonials', 'Sep 02', 'Not started']],
+  },
+  4: {
+    assessment: makeAssessment([2.8, 2.6, 2.9, 2.8, 3.1, 3.0, 2.7], [3, 2, 3, 4, 3, 2, 3]),
+    positive: [
+      'Completed two reliability improvements and applied lessons from incident reviews.',
+      'Responds constructively to coaching and has increased test coverage for owned services.',
+      'Completed required security learning and shared notes with the team.',
+    ],
+    improve: [
+      'Improve delivery predictability by raising blockers earlier.',
+      'Own feature outcomes end-to-end rather than focusing only on assigned tasks.',
+      'Develop clearer written communication for design and operational decisions.',
+    ],
+    promotion: [
+      'Promotion is not currently being assessed.',
+      'Priority is consistent current-level delivery and end-to-end ownership.',
+      'Revisit after sustained progress against the active development plan.',
+    ],
+    readiness: 'Not assessed',
+    employeeActions: [['Create weekly delivery plan', 'Aug 22', 'In progress'], ['Lead next service review', 'Aug 30', 'Not started'], ['Draft ownership growth plan', 'Sep 03', 'Not started']],
+    managerCommitments: [['Provide weekly coaching', 'Aug 21', 'In progress'], ['Clarify ownership boundaries', 'Aug 23', 'In progress']],
+  },
+  5: {
+    assessment: makeAssessment([4.0, 3.6, 3.8, 3.7, 3.5, 4.1, 4.2], [7, 4, 5, 5, 4, 7, 7]),
+    positive: [
+      'Led an integrated launch that exceeded qualified-pipeline expectations by 18%.',
+      'Built AI-assisted content workflows that improved campaign turnaround time.',
+      'Created a customer evidence library reused across sales and product teams.',
+    ],
+    improve: [
+      'Increase influence on upstream product strategy, not only launch execution.',
+      'Create a repeatable approach for measuring long-term campaign impact.',
+      'Add stronger security positioning evidence to the next launch plan.',
+    ],
+    promotion: [
+      'Strong current-level execution with emerging evidence of broader influence.',
+      'Demonstrates next-level learning agility and AI-enabled operational leverage.',
+      'Gap: sustained ownership of cross-organizational product strategy.',
+    ],
+    readiness: 'Developing evidence',
+    employeeActions: [['Publish campaign impact model', 'Sep 01', 'In progress'], ['Join product planning review', 'Sep 06', 'Not started']],
+    managerCommitments: [['Sponsor strategy workstream', 'Aug 28', 'Not started'], ['Connect with security PMM lead', 'Sep 02', 'Not started']],
+  },
+}
+
+const nav = [
+  { id: 'overview', label: 'Team overview', icon: LayoutDashboard },
+  { id: 'goals', label: 'Connects & goals', icon: Target },
+  { id: 'actions', label: 'Actions', icon: ClipboardCheck },
+  { id: 'import', label: 'Data ingestion', icon: CloudUpload },
+]
+
+function Avatar({ person, large = false }: { person: Person; large?: boolean }) {
+  return <div className={`avatar ${large ? 'avatar-large' : ''}`} style={{ background: person.accent }}>
+    {person.photoUrl ? <img src={person.photoUrl} alt="" /> : person.initials}
+  </div>
+}
+
+function Status({ value }: { value: Person['status'] }) {
+  const icon = value === 'On track' ? <Check size={13} /> : <CircleAlert size={13} />
+  return <span className={`status ${value.toLowerCase().replaceAll(' ', '-')}`}>{icon}{value}</span>
+}
+
+function goalCompletion(value: string) {
+  const [complete, total] = value.split(' of ').map(Number)
+  return total > 0 ? Math.round(complete / total * 100) : 0
+}
+
+function App() {
+  const [team, setTeam] = useState<Person[]>(people)
+  const [profileData, setProfileData] = useState<Record<number, Profile>>(profiles)
+  const [active, setActive] = useState('overview')
+  const [selected, setSelected] = useState<Person | null>(people[0])
+  const [query, setQuery] = useState('')
+  const [importOpen, setImportOpen] = useState(false)
+  const [evidenceOpen, setEvidenceOpen] = useState(false)
+  const [categoryOpen, setCategoryOpen] = useState<string | null>(null)
+  const [toast, setToast] = useState('')
+  const [mobileNav, setMobileNav] = useState(false)
+  const [fileName, setFileName] = useState('')
+  const [workbookFile, setWorkbookFile] = useState<File | null>(null)
+  const [photoFiles, setPhotoFiles] = useState<File[]>([])
+
+  useEffect(() => {
+    let mounted = true
+    const loadStoredData = async () => {
+      try {
+        const stored = await talentData.load()
+        if (!mounted) return
+        if (stored) {
+          setTeam(stored.people)
+          setProfileData(stored.profiles)
+          setSelected(stored.people[0] ?? null)
+        } else {
+          await talentData.save({ people, profiles })
+        }
+      } catch (error) {
+        if (!mounted) return
+        setToast(error instanceof Error ? error.message : 'SQLite data could not be loaded.')
+      }
+    }
+    void loadStoredData()
+    return () => {
+      mounted = false
+    }
+  }, [])
+
+  const filtered = useMemo(() => team.filter(p =>
+    `${p.name} ${p.role} ${p.level}`.toLowerCase().includes(query.toLowerCase())), [query, team])
+
+  const notify = (message: string) => {
+    setToast(message)
+    window.setTimeout(() => setToast(''), 2600)
+  }
+
+  const chooseFile = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    if (file) {
+      setWorkbookFile(file)
+      setFileName(file.name)
+    }
+  }
+
+  const choosePhotos = (event: ChangeEvent<HTMLInputElement>) => {
+    setPhotoFiles(Array.from(event.target.files ?? []))
+  }
+
+  const importWorkbook = async () => {
+    if (!workbookFile) return
+    try {
+      const imported = await importTalentWorkbook(workbookFile, photoFiles)
+      await talentData.save({ people: imported.people, profiles: imported.profiles })
+      setTeam(imported.people)
+      setProfileData(imported.profiles)
+      setSelected(null)
+      setActive('overview')
+      setImportOpen(false)
+      notify(`Loaded ${imported.people.length} employees from ${workbookFile.name}`)
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'The workbook could not be imported.')
+    }
+  }
+
+  const backupDatabase = async () => {
+    try {
+      const backupPath = await talentData.backup()
+      if (backupPath) notify('SQLite backup saved')
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'The SQLite backup could not be created.')
+    }
+  }
+
+  const exportWorkbook = async () => {
+    try {
+      await exportTalentWorkbook(team, profileData)
+      notify('Excel export created')
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'The Excel export could not be created.')
+    }
+  }
+
+  const deleteFeedback = async (employeeId: number, entryIds: string[]) => {
+      const currentProfile = profileData[employeeId]
+      const entries = currentProfile.feedbackEntries ?? []
+      const deletedEntries = entries.filter(entry => entryIds.includes(entry.id))
+      if (!deletedEntries.length) return
+
+      let assessment = currentProfile.assessment
+      deletedEntries.forEach(entry => {
+        if (entry.score === null) return
+        assessment = assessment.map(item => {
+          if (item.dimension !== entry.category || item.evidence <= 0) return item
+          const evidenceCount = item.evidence - 1
+          const averageScore = evidenceCount === 0
+            ? 0
+            : Math.max(0, Math.min(5, ((item.current * item.evidence) - entry.score!) / evidenceCount))
+          return {
+            ...item,
+            current: averageScore,
+            evidence: evidenceCount,
+            label: averageScore >= 4 ? 'Frequently exceeds' : averageScore >= 3 ? 'Meets' : 'Partially meets',
+          }
+        })
+      })
+
+      const removeDescriptions = (classification: EvidenceInput['classification'], items: string[]) => {
+        const descriptions = deletedEntries
+          .filter(entry => entry.classification === classification)
+          .map(entry => entry.description)
+        const remaining = [...items]
+        descriptions.forEach(description => {
+          const index = remaining.indexOf(description)
+          if (index >= 0) remaining.splice(index, 1)
+        })
+        return remaining
+      }
+
+      const nextProfiles = {
+        ...profileData,
+        [employeeId]: {
+          ...currentProfile,
+          assessment,
+          positive: removeDescriptions('positive', currentProfile.positive),
+          improve: removeDescriptions('improve', currentProfile.improve),
+          promotion: removeDescriptions('promotion', currentProfile.promotion),
+          feedbackEntries: entries.filter(entry => !entryIds.includes(entry.id)),
+        },
+      }
+
+      try {
+        await talentData.save({ people: team, profiles: nextProfiles })
+        setProfileData(nextProfiles)
+        notify(`${deletedEntries.length} feedback ${deletedEntries.length === 1 ? 'item' : 'items'} deleted`)
+      } catch (error) {
+        notify(error instanceof Error ? error.message : 'Feedback could not be deleted from SQLite.')
+      }
+  }
+
+  const updateFeedback = async (employeeId: number, entryId: string, description: string, score: number) => {
+    const currentProfile = profileData[employeeId]
+    const entries = currentProfile.feedbackEntries ?? []
+    const existing = entries.find(entry => entry.id === entryId)
+    if (!existing || existing.score === null) {
+      throw new Error('Legacy or promotion feedback cannot be scored or updated.')
+    }
+    if (!description.trim()) throw new Error('Feedback text is required.')
+    if (!Number.isFinite(score) || score < 0 || score > 5) {
+      throw new Error('Feedback score must be a number from 0 to 5.0.')
+    }
+
+    const assessment = currentProfile.assessment.map(item => {
+      if (item.dimension !== existing.category || item.evidence <= 0) return item
+      const averageScore = Math.max(0, Math.min(5,
+        ((item.current * item.evidence) - existing.score! + score) / item.evidence))
+      return {
+        ...item,
+        current: averageScore,
+        label: averageScore >= 4 ? 'Frequently exceeds' : averageScore >= 3 ? 'Meets' : 'Partially meets',
+      }
+    })
+    const replaceDescription = (items: string[]) => {
+      const updated = [...items]
+      const index = updated.indexOf(existing.description)
+      if (index >= 0) updated[index] = description.trim()
+      return updated
+    }
+    const nextProfiles = {
+      ...profileData,
+      [employeeId]: {
+        ...currentProfile,
+        assessment,
+        [existing.classification]: replaceDescription(currentProfile[existing.classification]),
+        feedbackEntries: entries.map(entry => entry.id === entryId
+          ? { ...entry, description: description.trim(), score }
+          : entry),
+      },
+    }
+
+    await talentData.save({ people: team, profiles: nextProfiles })
+    setProfileData(nextProfiles)
+    notify('Feedback updated in SQLite')
+  }
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <button className="icon-button mobile-menu" onClick={() => setMobileNav(!mobileNav)} aria-label="Toggle navigation"><Menu /></button>
+        <div className="brand-mark"><span>TC</span></div>
+        <div className="brand">Talent Compass <span>Manager workspace</span></div>
+        <div className="top-actions">
+          <span className="confidential"><ShieldCheck size={15} /> Offline · local SQLite storage</span>
+          <div className="mini-avatar">OW</div>
+        </div>
+      </header>
+
+      <aside className={`sidebar ${mobileNav ? 'open' : ''}`}>
+        <div className="nav-group">
+          <p>WORKSPACE</p>
+          {nav.map(item => <button key={item.id} className={active === item.id ? 'active' : ''} onClick={() => {
+            setActive(item.id); setSelected(null); setMobileNav(false)
+            if (item.id === 'import') setImportOpen(true)
+          }}><item.icon size={18} />{item.label}{item.id === 'actions' && <b>7</b>}</button>)}
+        </div>
+        <div className="nav-group team-nav">
+          <p>MY TEAM <span>{team.length}</span></p>
+          {team.slice(0, 4).map(person => <button key={person.id} onClick={() => { setSelected(person); setActive('person'); setMobileNav(false) }} className={selected?.id === person.id && active === 'person' ? 'active' : ''}>
+            <Avatar person={person} /> <span>{person.name}<small>{person.level}</small></span>
+          </button>)}
+          <button className="view-all" onClick={() => { setActive('overview'); setSelected(null) }}>View all team members <ChevronRight size={15} /></button>
+        </div>
+        <div className="sidebar-bottom">
+          <button className="backup-data" onClick={exportWorkbook}><Upload size={17} /><span>Export to Excel<small>Migration copy</small></span></button>
+          <button className="backup-data" onClick={backupDatabase}><FileText size={17} /><span>Back up data<small>Copy SQLite database</small></span></button>
+          <div className="cycle"><CalendarDays size={18} /><div><span>Connect cycle</span><strong>FY27 H1</strong></div><small>42 days left</small></div>
+        </div>
+      </aside>
+
+      <main>
+        {active === 'person' && selected ? (
+          <EmployeeDetail person={selected} profile={profileData[selected.id]} openEvidence={() => setEvidenceOpen(true)} openCategory={setCategoryOpen} deleteFeedback={entryIds => deleteFeedback(selected.id, entryIds)} />
+        ) : active === 'goals' ? (
+          <GoalsPage people={team} selectPerson={(p) => { setSelected(p); setActive('person') }} />
+        ) : active === 'actions' ? (
+          <ActionsPage notify={notify} />
+        ) : (
+          <Overview filtered={filtered} teamCount={team.length} query={query} setQuery={setQuery} selectPerson={(p) => { setSelected(p); setActive('person') }} openImport={() => setImportOpen(true)} />
+        )}
+      </main>
+
+      {importOpen && <ImportModal close={() => setImportOpen(false)} fileName={fileName} photoCount={photoFiles.length} chooseFile={chooseFile} choosePhotos={choosePhotos} importWorkbook={importWorkbook} />}
+      {evidenceOpen && selected && <EvidenceDrawer close={() => setEvidenceOpen(false)} onSave={async evidence => {
+        try {
+          const currentProfile = profileData[selected.id]
+          const items = currentProfile[evidence.classification]
+          const assessment = evidence.score === null ? currentProfile.assessment : currentProfile.assessment.map(item => {
+            if (item.dimension !== evidence.category) return item
+            const evidenceCount = item.evidence + 1
+            const averageScore = ((item.current * item.evidence) + evidence.score!) / evidenceCount
+            return {
+              ...item,
+              current: averageScore,
+              evidence: evidenceCount,
+              label: averageScore >= 4 ? 'Frequently exceeds' : averageScore >= 3 ? 'Meets' : 'Partially meets',
+            }
+          })
+          const nextProfiles = {
+            ...profileData,
+            [selected.id]: {
+              ...currentProfile,
+              assessment,
+              [evidence.classification]: [evidence.description, ...items],
+              feedbackEntries: [{
+                id: crypto.randomUUID(),
+                classification: evidence.classification,
+                category: evidence.category,
+                description: evidence.description,
+                score: evidence.score,
+                date: evidence.date,
+              }, ...(currentProfile.feedbackEntries ?? [])],
+            },
+          }
+          await talentData.save({ people: team, profiles: nextProfiles })
+          setProfileData(nextProfiles)
+          notify('Evidence saved to SQLite')
+          setEvidenceOpen(false)
+        } catch (error) {
+          notify(error instanceof Error ? error.message : 'Evidence could not be saved to SQLite.')
+        }
+      }} />}
+      {categoryOpen && selected && <CategoryFeedbackDrawer
+        category={categoryOpen}
+        profile={profileData[selected.id]}
+        close={() => setCategoryOpen(null)}
+        onDelete={entryId => deleteFeedback(selected.id, [entryId])}
+        onUpdate={(entryId, description, score) => updateFeedback(selected.id, entryId, description, score)}
+      />}
+      {toast && <div className="toast" role="status"><Check size={18} />{toast}</div>}
+    </div>
+  )
+}
+
+function Overview({ filtered, teamCount, query, setQuery, selectPerson, openImport }: {
+  filtered: Person[]; teamCount: number; query: string; setQuery: (s: string) => void; selectPerson: (p: Person) => void; openImport: () => void
+}) {
+  return <div className="page">
+    <div className="page-heading">
+      <div><p className="eyebrow">WEDNESDAY, AUGUST 19</p><h1>Good morning, Oz</h1><p>Here is where your team needs attention this week.</p></div>
+      <button className="primary" onClick={openImport}><Upload size={17} /> Import data</button>
+    </div>
+    <section className="metrics">
+      <article><div className="metric-icon purple"><Users /></div><div><span>Team members</span><strong>{teamCount}</strong><small>Loaded from workbook</small></div></article>
+      <article><div className="metric-icon amber"><MessageSquareText /></div><div><span>Connects to update</span><strong>2</strong><small className="warning">Due within 14 days</small></div></article>
+      <article><div className="metric-icon blue"><Target /></div><div><span>Goals needing review</span><strong>3</strong><small>1 overdue</small></div></article>
+      <article><div className="metric-icon green"><Flag /></div><div><span>Open commitments</span><strong>7</strong><small>2 due this week</small></div></article>
+    </section>
+    <section className="panel attention">
+      <div className="section-title"><div><span className="pulse" />Needs your attention</div><button>View all <ChevronRight size={15} /></button></div>
+      <div className="attention-grid">
+        <div className="attention-item"><div className="date-block"><b>AUG</b><strong>22</strong></div><div><h3>Connect preparation due</h3><p>Jamie Chen · Add impact evidence before conversation</p></div><button onClick={() => selectPerson(people[1])}>Review</button></div>
+        <div className="attention-item"><div className="alert-icon"><CircleAlert /></div><div><h3>Goal has not progressed</h3><p>Sam Rivera · “Improve service reliability” · 26 days</p></div><button onClick={() => selectPerson(people[3])}>Open goal</button></div>
+      </div>
+    </section>
+    <section className="panel team-panel">
+      <div className="section-title">
+        <div>My team <span className="count">{teamCount} people</span></div>
+        <div className="table-tools"><label><Search size={16} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search team" /></label><button className="secondary">Filter <ChevronDown size={14} /></button></div>
+      </div>
+      <div className="table-wrap">
+        <table>
+          <thead><tr><th>Employee</th><th>Level</th><th>Connect status</th><th>Goal progress</th><th>Open actions</th><th>Last updated</th><th /></tr></thead>
+          <tbody>{filtered.map(person => <tr key={person.id} onClick={() => selectPerson(person)}>
+            <td><div className="person-cell"><Avatar person={person} /><div><strong>{person.name}</strong><span>{person.role}</span></div></div></td>
+            <td><span className="level">{person.level.replace('Level ', 'L')}</span></td>
+            <td><Status value={person.status} /></td>
+            <td><div className="progress-cell"><span>{person.goals}</span><i><b style={{ width: `${goalCompletion(person.goals)}%` }} /></i></div></td>
+            <td>{person.actions || <span className="muted">—</span>}</td><td>{person.updated}</td><td><MoreHorizontal size={17} /></td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+    </section>
+    <div className="privacy-note"><ShieldCheck size={16} /><span><b>Manager confidential.</b> Talent assessments are visible only to you and authorized leaders. Avoid exporting sensitive promotion information.</span><button>Learn more</button></div>
+  </div>
+}
+
+function EmployeeDetail({ person, profile, openEvidence, openCategory, deleteFeedback }: {
+  person: Person
+  profile: Profile
+  openEvidence: () => void
+  openCategory: (category: string) => void
+  deleteFeedback: (entryIds: string[]) => Promise<void>
+}) {
+  const evidenceTotal = profile.assessment.reduce((sum, item) => sum + item.evidence, 0)
+  const sufficientDimensions = profile.assessment.filter(item => item.evidence >= 3).length
+  const downloadProfile = () => {
+    const bullets = (items: string[]) => items.map(item => `- ${item}`).join('\n')
+    const assessmentRows = profile.assessment
+      .map(item => `| ${item.dimension} | ${item.current.toFixed(1)} |`)
+      .join('\n')
+    const markdown = [
+      `# ${person.name}`,
+      '',
+      `- **Role:** ${person.role}`,
+      `- **Discipline:** ${person.discipline}`,
+      `- **Level:** ${person.level}`,
+      `- **Tenure:** ${person.tenureMonths} months`,
+      `- **Last Reward:** ${person.lastRewardPercent}%`,
+      `- **Connect status:** ${person.status}`,
+      `- **Last updated:** ${person.updated}, 2026`,
+      '',
+      '## Category evaluation',
+      '',
+      '| Category | Current score |',
+      '| --- | ---: |',
+      assessmentRows,
+      '',
+      '## Positive impact',
+      '',
+      bullets(profile.positive),
+      '',
+      '## Areas for improvement',
+      '',
+      bullets(profile.improve),
+      '',
+      '## Promotion case',
+      '',
+      `**Readiness:** ${profile.readiness}`,
+      '',
+      bullets(profile.promotion),
+      '',
+      '## Current role expectations',
+      '',
+      '- **Scope & outcomes:** Leads complex product areas with measurable customer and business impact.',
+      '- **Influence & leadership:** Aligns stakeholders across functions and creates leverage beyond immediate work.',
+      '- **Craft & execution:** Delivers high-quality outcomes through clear strategy, learning, and adaptation.',
+      '',
+    ].join('\n')
+    const url = URL.createObjectURL(new Blob([markdown], { type: 'text/markdown;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${person.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')}-talent-profile.md`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 0)
+  }
+
+  return <div className="page employee-page">
+    <div className="breadcrumb"><Home size={14} /> My team <ChevronRight size={13} /> <span>{person.name}</span></div>
+    <section className="employee-header">
+      <Avatar person={person} large />
+      <div className="employee-name"><div><h1>{person.name}</h1><span className="level">{person.level.replace('Level ', 'L')}</span><span className="employee-fact"><b>Tenure</b>{person.tenureMonths} months</span><span className="employee-fact reward"><b>Last Reward</b>{person.lastRewardPercent}%</span></div><p>{person.role} · {person.discipline}</p><small>Last updated {person.updated}, 2026</small></div>
+      <div className="employee-actions"><span className="confidential"><ShieldCheck size={14} /> Manager confidential</span><button className="primary" onClick={openEvidence}><Plus size={17} /> Add evidence</button></div>
+    </section>
+    <section className="panel assessment-panel">
+      <div className="section-title assessment-title">
+        <div><h2>Level-relative assessment</h2><p>Evidence against {person.discipline} career-stage expectations · assessed {person.updated}</p></div>
+        <button className="download-profile" type="button" onClick={downloadProfile} title="Download employee profile as Markdown" aria-label={`Download ${person.name} profile as Markdown`}><FileText size={22} /></button>
+      </div>
+      <div className="assessment-content">
+        <div className="chart-side">
+          <div className="chart-legend"><span><i className="current-dot" /> Current evidence</span></div>
+          <div className="radar-wrap" aria-label="Level-relative assessment radar chart">
+            <ResponsiveContainer width="100%" height="100%">
+              <RadarChart data={profile.assessment} margin={{ top: 20, right: 55, bottom: 15, left: 55 }}>
+                <PolarGrid stroke="#d9dce6" />
+                <PolarAngleAxis dataKey="dimension" tick={{ fill: '#4a4e5b', fontSize: 12 }} />
+                <PolarRadiusAxis angle={90} domain={[0, 5]} tick={false} axisLine={false} />
+                <Radar dataKey="current" stroke="#6b5bd2" fill="#7564d8" fillOpacity={0.25} strokeWidth={2.5} dot={{ r: 4, fill: '#6757c8' }} />
+                <Tooltip formatter={(value) => [`${value} / 5`, 'Evidence score']} />
+              </RadarChart>
+            </ResponsiveContainer>
+          </div>
+          <div className="scale"><span>1 · Does not yet meet</span><span>3 · Meets</span><span>5 · Sustained next-level</span></div>
+        </div>
+        <div className="expectations">
+          <div className="expectation-head"><div><span>CURRENT ROLE EXPECTATIONS</span><h3>{person.role} · {person.level.replace('Level ', 'L')}</h3></div></div>
+          <div className="coverage"><div><span>Evidence coverage</span><strong>{evidenceTotal} items</strong></div><i><b style={{ width: `${sufficientDimensions / profile.assessment.length * 100}%` }} /></i><small>Sufficient evidence in {sufficientDimensions} of {profile.assessment.length} dimensions</small></div>
+          {[
+            ['Scope & outcomes', 'Leads complex product areas with measurable customer and business impact.'],
+            ['Influence & leadership', 'Aligns stakeholders across functions and creates leverage beyond immediate work.'],
+            ['Craft & execution', 'Delivers high-quality outcomes through clear strategy, learning, and adaptation.'],
+          ].map(([title, text], i) => <details key={title} open={i === 0}><summary>{title}<ChevronDown size={16} /></summary><p>{text}</p></details>)}
+          <button className="role-link">Open Role Library reference <ChevronRight size={14} /></button>
+        </div>
+      </div>
+      <div className="assessment-table">
+        {profile.assessment.map(a => <button key={a.dimension} onClick={() => openCategory(a.dimension)} aria-label={`View ${a.dimension} feedback`}><span>{a.dimension}</span><b>{a.current.toFixed(1)}</b><em>{a.label}</em><small>{a.evidence} evidence items</small><ChevronRight size={15} /></button>)}
+      </div>
+    </section>
+    <section className="summary-grid">
+      <SummaryCard title="Positive impact" icon={<TrendingUp />} tone="positive" classification="positive" items={profile.positive} entries={profile.feedbackEntries ?? []} onDelete={deleteFeedback} />
+      <SummaryCard title="Areas for improvement" icon={<Target />} tone="improve" classification="improve" items={profile.improve} entries={profile.feedbackEntries ?? []} onDelete={deleteFeedback} />
+      <SummaryCard title="Promotion case" icon={<Sparkles />} tone="promotion" classification="promotion" items={profile.promotion} entries={profile.feedbackEntries ?? []} badge={profile.readiness} onDelete={deleteFeedback} />
+    </section>
+  </div>
+}
+
+function SummaryCard({ title, icon, tone, classification, items, entries, badge, onDelete }: {
+  title: string
+  icon: React.ReactNode
+  tone: string
+  classification: FeedbackEntry['classification']
+  items: string[]
+  entries: FeedbackEntry[]
+  badge?: string
+  onDelete: (entryIds: string[]) => Promise<void>
+}) {
+  const listRef = useRef<HTMLUListElement>(null)
+  const [visibleHeight, setVisibleHeight] = useState<number>()
+  const [editing, setEditing] = useState(false)
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const editableEntries = entries.filter(entry => entry.classification === classification)
+  const editableItems = editableEntries.map(entry => ({ description: entry.description, entry }))
+  const legacyItems = [...items]
+  editableEntries.forEach(entry => {
+    const index = legacyItems.indexOf(entry.description)
+    if (index >= 0) legacyItems.splice(index, 1)
+  })
+  const displayedItems = [
+    ...editableItems,
+    ...legacyItems.map(description => ({ description, entry: null })),
+  ]
+
+  useLayoutEffect(() => {
+    const list = listRef.current
+    if (!list || items.length <= 10) {
+      setVisibleHeight(undefined)
+      return
+    }
+
+    const eleventhItem = list.children[10] as HTMLElement
+    const updateHeight = () => {
+      const height = eleventhItem.getBoundingClientRect().top - list.getBoundingClientRect().top
+      setVisibleHeight(Math.max(1, Math.round(height)))
+    }
+    const observer = new ResizeObserver(updateHeight)
+    Array.from(list.children).slice(0, 11).forEach(item => observer.observe(item))
+    updateHeight()
+    return () => observer.disconnect()
+  }, [displayedItems.length, items.length])
+
+  const toggleEditing = () => {
+    setEditing(current => !current)
+    setSelectedIds([])
+  }
+
+  const deleteSelected = async () => {
+    if (!selectedIds.length) return
+    await onDelete(selectedIds)
+    setSelectedIds([])
+    setEditing(false)
+  }
+
+  return <article className={`summary-card ${tone}`}><div className="summary-head"><span>{icon}</span><h3>{title}</h3>{badge && <em>{badge}</em>}<button className={`edit-feedback ${editing ? 'active' : ''}`} type="button" onClick={toggleEditing} title={editing ? 'Finish editing' : `Edit ${title}`} aria-label={editing ? `Finish editing ${title}` : `Edit ${title}`}><Pencil size={14} /></button></div>
+    <ul ref={listRef} className={displayedItems.length > 10 ? 'scrollable' : ''} style={visibleHeight ? { height: visibleHeight } : undefined}>{displayedItems.map(({ description, entry }, index) => <li className={editing ? 'editing' : ''} key={entry?.id ?? `legacy-${description}-${index}`}>
+      {editing && <input type="checkbox" disabled={!entry} checked={entry ? selectedIds.includes(entry.id) : false} title={entry ? 'Select feedback for deletion' : 'Legacy feedback cannot be deleted because its original score was not stored.'} onChange={() => entry && setSelectedIds(current => current.includes(entry.id) ? current.filter(id => id !== entry.id) : [...current, entry.id])} />}
+      <span>{description}</span>
+      {editing && !entry && <small>Legacy item</small>}
+    </li>)}</ul>
+    {editing && <div className="feedback-edit-actions"><small>{selectedIds.length ? `${selectedIds.length} selected` : 'Select feedback to delete'}</small><button type="button" disabled={!selectedIds.length} onClick={() => void deleteSelected()}><Trash2 size={13} /> Delete</button></div>}
+  </article>
+}
+
+function GoalsPage({ people, selectPerson }: { people: Person[]; selectPerson: (p: Person) => void }) {
+  return <div className="page"><div className="page-heading"><div><p className="eyebrow">FY27 H1</p><h1>Connects & goals</h1><p>Track evolving priorities, outcomes, and conversation history.</p></div><button className="primary"><Plus size={17} /> New goal</button></div>
+    <div className="tabs"><button className="active">Goals</button><button>Connect conversations</button></div>
+    <section className="goal-grid">{people.map((p, i) => <article className="panel goal-card" key={p.id} onClick={() => selectPerson(p)}><div className="goal-person"><Avatar person={p} /><div><strong>{p.name}</strong><span>{p.level}</span></div><Status value={p.status} /></div><h3>{['Accelerate secure customer onboarding', 'Improve platform reliability', 'Simplify core design patterns', 'Build engineering fundamentals', 'Strengthen launch execution'][i] ?? 'Employee goal portfolio'}</h3><p>Aligned to customer and business outcomes · Updated {p.updated}</p><div className="goal-bottom"><span>{p.goals} milestones</span><i><b style={{width: `${goalCompletion(p.goals)}%`}} /></i><strong>{goalCompletion(p.goals)}%</strong></div></article>)}</section>
+  </div>
+}
+
+function ActionsPage({ notify }: { notify: (s: string) => void }) {
+  return <div className="page"><div className="page-heading"><div><p className="eyebrow">FOLLOW-THROUGH</p><h1>Actions & commitments</h1><p>Keep employee actions and manager promises visible in one place.</p></div><button className="primary" onClick={() => notify('Action created')}><Plus size={17} /> Add action</button></div>
+    <section className="panel actions-list"><div className="section-title"><div>Open items <span className="count">7 items</span></div><button className="secondary">All owners <ChevronDown size={14} /></button></div>
+      {['Create leadership opportunity for Alex', 'Review Jamie’s reliability evidence', 'Schedule coaching session with Sam', 'Request design partner feedback for Priya', 'Close Taylor’s launch retrospective'].map((x, i) => <div className="action-row large" key={x}><button className="check-circle" onClick={() => notify(`Completed: ${x}`)} /><div><strong>{x}</strong><span>{i % 2 ? 'Employee action' : 'Manager commitment'} · Due Aug {22 + i * 3}</span></div><em>{i < 2 ? 'Due soon' : 'In progress'}</em><MoreHorizontal /></div>)}
+    </section>
+  </div>
+}
+
+function ImportModal({ close, fileName, photoCount, chooseFile, choosePhotos, importWorkbook }: {
+  close: () => void
+  fileName: string
+  photoCount: number
+  chooseFile: (e: ChangeEvent<HTMLInputElement>) => void
+  choosePhotos: (e: ChangeEvent<HTMLInputElement>) => void
+  importWorkbook: () => void
+}) {
+  return <div className="modal-backdrop" onMouseDown={close}><div className="modal" onMouseDown={e => e.stopPropagation()}>
+    <div className="modal-head"><div><span className="modal-icon"><CloudUpload /></span><div><h2>Import team data</h2><p>Preview and validate changes before anything is updated.</p></div></div><button className="icon-button" onClick={close}><X /></button></div>
+    <div className="steps"><span className="active">1 <b>Select workbook</b></span><i /><span>2 <b>Validate</b></span><i /><span>3 <b>Save to SQLite</b></span></div>
+    <div className="source-options"><div className="source active"><FileText /><span><b>Offline Excel workbook</b><small>Employees, assessments, evidence, goals, and actions</small></span><Check /></div></div>
+    <div className="sample-downloads"><span>Start here:</span><a href="./mock-data/talent-compass-template.xlsx" download>Download Excel template</a></div>
+    <label className={`drop-zone ${fileName ? 'has-file' : ''}`}><input type="file" accept=".xlsx" onChange={chooseFile} /><Upload /><strong>{fileName || 'Choose your completed Excel workbook'}</strong><span>{fileName ? 'Ready to validate and migrate into SQLite' : 'XLSX · used only as an import source'}</span></label>
+    <label className="photo-picker"><input type="file" accept="image/*" multiple onChange={choosePhotos} /><span><b>{photoCount ? `${photoCount} local photos selected` : 'Optional: select employee photos'}</b><small>Photo filenames must match the photo_file column.</small></span></label>
+    <div className="import-rule"><ShieldCheck /><span><b>Offline SQLite mode.</b> Validated data is stored transactionally on this device. The workbook remains an optional migration and bulk-import source.</span></div>
+    <div className="modal-actions"><button className="secondary" onClick={close}>Cancel</button><button className="primary" disabled={!fileName} onClick={importWorkbook}>Validate & load workbook <ChevronRight size={16} /></button></div>
+  </div></div>
+}
+
+function CategoryFeedbackDrawer({ category, profile, close, onDelete, onUpdate }: {
+  category: string
+  profile: Profile
+  close: () => void
+  onDelete: (entryId: string) => Promise<void>
+  onUpdate: (entryId: string, description: string, score: number) => Promise<void>
+}) {
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [error, setError] = useState('')
+  const assessment = profile.assessment.find(item => item.dimension === category)
+  const entries = (profile.feedbackEntries ?? [])
+    .filter(entry => entry.category === category && entry.score !== null)
+    .sort((a, b) => b.date.localeCompare(a.date))
+  const legacyCount = Math.max(0, (assessment?.evidence ?? 0) - entries.length)
+
+  const updateEntry = async (event: React.FormEvent<HTMLFormElement>, entryId: string) => {
+    event.preventDefault()
+    const data = new FormData(event.currentTarget)
+    try {
+      setError('')
+      await onUpdate(entryId, String(data.get('description')), Number(data.get('score')))
+      setEditingId(null)
+    } catch (updateError) {
+      setError(updateError instanceof Error ? updateError.message : 'Feedback could not be updated.')
+    }
+  }
+
+  return <div className="drawer-backdrop" onMouseDown={close}><aside className="drawer category-drawer" onMouseDown={event => event.stopPropagation()}>
+    <div className="modal-head"><div><span className="modal-icon"><MessageSquareText /></span><div><h2>{category} feedback</h2><p>Current category score: {assessment?.current.toFixed(1) ?? '0.0'} / 5.0</p></div></div><button className="icon-button" onClick={close}><X /></button></div>
+    <div className="category-feedback-list">
+      {!entries.length && !legacyCount && <div className="empty-feedback">No feedback has been mapped to this category.</div>}
+      {entries.map(entry => editingId === entry.id
+        ? <form className="category-feedback-row editing" key={entry.id} onSubmit={event => void updateEntry(event, entry.id)}>
+          <label>Feedback text<textarea name="description" defaultValue={entry.description} required /></label>
+          <label>Score<input name="score" type="number" min="0" max="5" step="any" inputMode="decimal" defaultValue={entry.score ?? ''} required /></label>
+          <div className="feedback-row-actions"><button type="button" className="secondary" onClick={() => setEditingId(null)}>Cancel</button><button className="primary">Save changes</button></div>
+        </form>
+        : <article className="category-feedback-row" key={entry.id}>
+          <div><p>{entry.description}</p><small>{entry.date || 'Date not set'}</small></div>
+          <strong>{entry.score?.toFixed(1)}</strong>
+          <div className="feedback-row-actions"><button type="button" className="edit-row" onClick={() => { setError(''); setEditingId(entry.id) }}><Pencil size={13} /> Edit</button><button type="button" className="delete-row" onClick={() => void onDelete(entry.id)}><Trash2 size={13} /> Delete</button></div>
+        </article>)}
+      {legacyCount > 0 && <div className="legacy-feedback-note"><ShieldCheck size={15} /><span><b>{legacyCount} legacy feedback {legacyCount === 1 ? 'item' : 'items'}</b> cannot be displayed or edited because line-level text and score metadata were not stored.</span></div>}
+      {error && <div className="drawer-error"><CircleAlert size={15} />{error}</div>}
+    </div>
+  </aside></div>
+}
+
+function EvidenceDrawer({ close, onSave }: { close: () => void; onSave: (evidence: EvidenceInput) => void }) {
+  const [category, setCategory] = useState(dimensions[0])
+  const [classification, setClassification] = useState<EvidenceInput['classification']>('positive')
+  const today = new Date()
+  const currentDate = [
+    today.getFullYear(),
+    String(today.getMonth() + 1).padStart(2, '0'),
+    String(today.getDate()).padStart(2, '0'),
+  ].join('-')
+  const isPromotionEvidence = category === 'Promotion evidence'
+
+  return <div className="drawer-backdrop" onMouseDown={close}><aside className="drawer" onMouseDown={e => e.stopPropagation()}><div className="modal-head"><div><span className="modal-icon"><Sparkles /></span><div><h2>Add impact evidence</h2><p>Capture evidence and score it against the selected category.</p></div></div><button className="icon-button" onClick={close}><X /></button></div>
+    <form onSubmit={e => {
+      e.preventDefault()
+      const data = new FormData(e.currentTarget)
+      onSave({
+        category,
+        classification: isPromotionEvidence ? 'promotion' : classification,
+        description: String(data.get('description')).trim(),
+        score: isPromotionEvidence ? null : Number(data.get('score')),
+        date: String(data.get('date')),
+      })
+    }}><label>Evidence category<select value={category} onChange={e => setCategory(e.target.value)}>{[...dimensions, 'Promotion evidence'].map(option => <option key={option}>{option}</option>)}</select></label>
+      <label>Impact classification<select value={isPromotionEvidence ? 'promotion' : classification} disabled={isPromotionEvidence} onChange={e => setClassification(e.target.value as EvidenceInput['classification'])}><option value="positive">Positive impact</option><option value="improve">Area for improvement</option><option value="promotion" disabled>Promotion case</option></select></label>
+      <label>Concise evidence description<textarea name="description" placeholder="Describe the problem, personal contribution, measurable outcome, and leverage created…" required /></label>
+      <div className="form-row"><label>Date<input type="date" name="date" defaultValue={currentDate} required /></label><label>{isPromotionEvidence ? 'Category score' : `${category} score`}<input
+        type="number"
+        name="score"
+        min="0"
+        max="5"
+        step="any"
+        inputMode="decimal"
+        placeholder={isPromotionEvidence ? 'Not applicable' : '0–5.0'}
+        disabled={isPromotionEvidence}
+        required={!isPromotionEvidence}
+        onInput={e => {
+          const input = e.currentTarget
+          const score = input.valueAsNumber
+          input.setCustomValidity(input.value && (Number.isNaN(score) || score < 0 || score > 5)
+            ? 'Enter a numeric score from 0 to 5.0.'
+            : '')
+        }}
+        onInvalid={e => e.currentTarget.setCustomValidity('Enter a numeric score from 0 to 5.0.')}
+      /></label></div>
+      <div className="sensitivity-hint"><ShieldCheck /><span><b>Who can view this?</b> You and authorized leaders with direct-report scope.</span></div>
+      <div className="modal-actions"><button type="button" className="secondary" onClick={close}>Cancel</button><button className="primary">Save evidence</button></div></form>
+  </aside></div>
+}
+
+export default App

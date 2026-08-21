@@ -1,0 +1,157 @@
+{
+  "schemaVersion": "1.0",
+  "generatedFor": "Talent Compass prototype review",
+  "syntheticData": true,
+  "reviewCycle": "FY27 H1",
+  "employees": [
+    {
+      "employeeId": "TC-001",
+      "fullName": "Alex Morgan",
+      "role": "Senior Product Manager",
+      "discipline": "Product Management",
+      "currentLevel": 64,
+      "tenureMonths": 38,
+      "lastRewardPercent": 100,
+      "connectStatus": "On track",
+      "promotionReadiness": "Developing evidence",
+      "assessment": {
+        "nps": 4.2,
+        "clarity": 4.1,
+        "strategy": 4.3,
+        "quality": 4.0,
+        "helpOther": 3.9,
+        "buildOnOther": 3.6,
+        "delivery": 4.4
+      },
+      "goals": [
+        {
+          "title": "Accelerate secure customer onboarding",
+          "progress": 80,
+          "status": "In progress",
+          "businessAlignment": "Reduce time to value while maintaining security quality"
+        }
+      ],
+      "positiveImpact": [
+        "Aligned three partner teams around customer risk reduction",
+        "Shipped a priority workflow two weeks early",
+        "Created a planning model reused across the organization"
+      ],
+      "areasForImprovement": [
+        "Define measurable outcomes earlier",
+        "Delegate execution ownership",
+        "Document stakeholder feedback consistently"
+      ],
+      "promotionEvidence": [
+        "Sustained cross-team influence on ambiguous initiatives",
+        "Next-level scope in strategy and stakeholder alignment"
+      ],
+      "evidenceGap": "Broader evidence of organization-wide talent development",
+      "employeeActions": [
+        { "title": "Define H1 outcome measures", "dueDate": "2026-08-28", "status": "In progress" }
+      ],
+      "managerCommitments": [
+        { "title": "Create leadership opportunity", "dueDate": "2026-08-25", "status": "In progress" }
+      ]
+    },
+    {
+      "employeeId": "TC-002",
+      "fullName": "Jamie Chen",
+      "role": "Principal Software Engineer",
+      "discipline": "Engineering",
+      "currentLevel": 65,
+      "tenureMonths": 72,
+      "lastRewardPercent": 140,
+      "connectStatus": "Connect due",
+      "promotionReadiness": "Developing evidence",
+      "assessment": {
+        "nps": 3.8,
+        "clarity": 3.7,
+        "strategy": 4.2,
+        "quality": 4.6,
+        "helpOther": 4.1,
+        "buildOnOther": 3.8,
+        "delivery": 4.4
+      },
+      "goals": [{ "title": "Improve platform reliability", "progress": 75, "status": "In progress" }],
+      "positiveImpact": ["Reduced service incidents by 31%", "Led security review for a high-risk migration", "Mentored four engineers"],
+      "areasForImprovement": ["Improve executive-level technical narratives", "Broaden influence outside the platform group", "Add applied AI evidence"],
+      "promotionEvidence": ["Owns technically ambiguous work at broad scope", "Strong quality and security leadership"],
+      "evidenceGap": "Sustained strategic influence outside the core platform"
+    },
+    {
+      "employeeId": "TC-003",
+      "fullName": "Priya Rao",
+      "role": "Senior Designer",
+      "discipline": "Design",
+      "currentLevel": 63,
+      "tenureMonths": 45,
+      "lastRewardPercent": 100,
+      "connectStatus": "On track",
+      "promotionReadiness": "Evidence supports readiness",
+      "assessment": {
+        "nps": 4.1,
+        "clarity": 4.5,
+        "strategy": 4.0,
+        "quality": 4.4,
+        "helpOther": 4.3,
+        "buildOnOther": 4.2,
+        "delivery": 4.0
+      },
+      "goals": [{ "title": "Simplify core design patterns", "progress": 100, "status": "Complete" }],
+      "positiveImpact": ["Improved task completion in usability studies", "Created patterns adopted by three product areas", "Shortened validation using AI-assisted prototypes"],
+      "areasForImprovement": ["Add measurable post-launch evidence", "Partner earlier with engineering", "Strengthen security-design evidence"],
+      "promotionEvidence": ["Creates leverage through reusable patterns", "Strong craft and organizational influence"],
+      "evidenceGap": "Sustained business measures over time"
+    },
+    {
+      "employeeId": "TC-004",
+      "fullName": "Sam Rivera",
+      "role": "Software Engineer II",
+      "discipline": "Engineering",
+      "currentLevel": 62,
+      "tenureMonths": 18,
+      "lastRewardPercent": 70,
+      "connectStatus": "Needs attention",
+      "promotionReadiness": "Not assessed",
+      "assessment": {
+        "nps": 2.8,
+        "clarity": 2.6,
+        "strategy": 2.9,
+        "quality": 2.8,
+        "helpOther": 3.1,
+        "buildOnOther": 3.0,
+        "delivery": 2.7
+      },
+      "goals": [{ "title": "Build engineering fundamentals", "progress": 40, "status": "At risk" }],
+      "positiveImpact": ["Improved test coverage", "Applied lessons from incident reviews", "Completed security learning"],
+      "areasForImprovement": ["Raise blockers earlier", "Own outcomes end-to-end", "Improve written technical communication"],
+      "promotionEvidence": [],
+      "evidenceGap": "Priority is consistent current-level delivery"
+    },
+    {
+      "employeeId": "TC-005",
+      "fullName": "Taylor Brooks",
+      "role": "Product Marketing Manager",
+      "discipline": "Marketing",
+      "currentLevel": 63,
+      "tenureMonths": 30,
+      "lastRewardPercent": 100,
+      "connectStatus": "On track",
+      "promotionReadiness": "Developing evidence",
+      "assessment": {
+        "nps": 4.0,
+        "clarity": 3.6,
+        "strategy": 3.8,
+        "quality": 3.7,
+        "helpOther": 3.5,
+        "buildOnOther": 4.1,
+        "delivery": 4.2
+      },
+      "goals": [{ "title": "Strengthen launch execution", "progress": 100, "status": "Complete" }],
+      "positiveImpact": ["Exceeded qualified-pipeline expectations by 18%", "Shortened campaign turnaround with AI", "Created a reusable customer evidence library"],
+      "areasForImprovement": ["Increase upstream strategy influence", "Measure long-term campaign impact", "Add security positioning evidence"],
+      "promotionEvidence": ["Strong execution with emerging broader influence", "Next-level learning agility"],
+      "evidenceGap": "Sustained ownership of cross-organizational product strategy"
+    }
+  ]
+}

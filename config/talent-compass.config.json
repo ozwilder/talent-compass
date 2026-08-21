@@ -1,0 +1,8 @@
+{
+  "database": {
+    "path": "talent-compass.db",
+    "journalMode": "WAL",
+    "synchronous": "FULL",
+    "busyTimeoutMs": 5000
+  }
+}
