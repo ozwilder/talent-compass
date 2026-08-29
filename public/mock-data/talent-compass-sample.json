@@ -15,7 +15,7 @@
       "connectStatus": "On track",
       "promotionReadiness": "Developing evidence",
       "assessment": {
-        "nps": 4.2,
+        "npf": 4.2,
         "clarity": 4.1,
         "strategy": 4.3,
         "quality": 4.0,
@@ -64,7 +64,7 @@
       "connectStatus": "Connect due",
       "promotionReadiness": "Developing evidence",
       "assessment": {
-        "nps": 3.8,
+        "npf": 3.8,
         "clarity": 3.7,
         "strategy": 4.2,
         "quality": 4.6,
@@ -89,7 +89,7 @@
       "connectStatus": "On track",
       "promotionReadiness": "Evidence supports readiness",
       "assessment": {
-        "nps": 4.1,
+        "npf": 4.1,
         "clarity": 4.5,
         "strategy": 4.0,
         "quality": 4.4,
@@ -114,7 +114,7 @@
       "connectStatus": "Needs attention",
       "promotionReadiness": "Not assessed",
       "assessment": {
-        "nps": 2.8,
+        "npf": 2.8,
         "clarity": 2.6,
         "strategy": 2.9,
         "quality": 2.8,
@@ -139,7 +139,7 @@
       "connectStatus": "On track",
       "promotionReadiness": "Developing evidence",
       "assessment": {
-        "nps": 4.0,
+        "npf": 4.0,
         "clarity": 3.6,
         "strategy": 3.8,
         "quality": 3.7,

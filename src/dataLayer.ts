@@ -12,4 +12,5 @@ export const talentData = {
   save: (snapshot: TalentSnapshot) => desktopApi().saveSnapshot(snapshot),
   backup: () => desktopApi().backupDatabase(),
   connectionInfo: () => desktopApi().connectionInfo(),
+  exportEmployeePdf: (employeeName: string) => desktopApi().exportEmployeePdf(employeeName),
 }

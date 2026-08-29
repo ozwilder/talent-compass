@@ -5,4 +5,5 @@ contextBridge.exposeInMainWorld('talentCompass', {
   saveSnapshot: snapshot => ipcRenderer.invoke('storage:save', snapshot),
   backupDatabase: () => ipcRenderer.invoke('storage:backup'),
   connectionInfo: () => ipcRenderer.invoke('storage:connection-info'),
+  exportEmployeePdf: employeeName => ipcRenderer.invoke('report:export-pdf', employeeName),
 })

@@ -106,6 +106,7 @@ tbody tr:last-child td { border: 0; }
 .employee-name p { font-size: 11px; color: #6f7380; margin: 2px 0; }
 .employee-name small { color: #9c9faa; font-size: 8px; }
 .employee-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.pdf-download:disabled { color: #9396a1; background: #f3f4f6; cursor: wait; }
 .bordered { border: 1px solid #dcdfe7; background: #fff; }
 .assessment-title { padding: 12px 17px; min-height: 58px; }
 .assessment-title h2 { font-size: 13px; margin: 0 0 3px; }.assessment-title p{font-size:8px;color:#8a8d98;margin:0;font-weight:500}
@@ -117,7 +118,7 @@ tbody tr:last-child td { border: 0; }
 .expectations { padding: 17px; }
 .expectation-head{display:flex;justify-content:space-between;align-items:flex-start}.expectation-head span{font-size:7px;letter-spacing:.8px;color:#999ca7;font-weight:800}.expectation-head h3{font-size:12px;margin:3px 0 0}
 .coverage{background:#f7f7fa;border:1px solid #e8e9ef;border-radius:7px;padding:10px;margin:13px 0}.coverage div{display:flex;justify-content:space-between;font-size:8px;color:#797c89}.coverage strong{font-size:9px;color:#373946}.coverage i{display:block;height:4px;background:#e2e3e9;border-radius:3px;margin:7px 0 5px}.coverage i b{display:block;width:83%;height:100%;background:#6b59c8;border-radius:3px}.coverage small{font-size:7px;color:#898c97}
-.expectations details{border-bottom:1px solid #eceef2;padding:9px 0}.expectations summary{list-style:none;display:flex;justify-content:space-between;align-items:center;font-size:9px;font-weight:700;cursor:pointer}.expectations details p{font-size:8px;line-height:1.55;color:#777b87;margin:7px 0 0}.role-link{border:0;background:none;color:#6352bc;font-size:8px;font-weight:700;display:flex;align-items:center;gap:4px;margin-top:10px;padding:0}
+.level-expectation-grid{display:grid;gap:9px}.level-expectation-card{border:1px solid #e2e3e9;border-radius:8px;padding:10px;background:#fff}.level-expectation-card.current{border-left:3px solid #6b59c8}.level-expectation-card.next{border-left:3px solid #3f8f78;background:#f9fcfb}.level-expectation-card div{display:flex;justify-content:space-between;align-items:center;gap:7px}.level-expectation-card span{font-size:7px;font-weight:800;letter-spacing:.45px;text-transform:uppercase;color:#858894}.level-expectation-card strong{font-size:9px;color:#454855;background:#f0eef9;border-radius:8px;padding:2px 6px}.level-expectation-card.next strong{color:#347761;background:#e7f3ee}.level-expectation-card p{font-size:8px;line-height:1.55;color:#666a77;margin:8px 0 0}.expectation-source{display:block;margin-top:8px;font-size:6px;color:#9a9ca6;text-align:right}
 .assessment-table { display: grid; grid-template-columns: repeat(3,1fr); border-top: 1px solid #e8eaf0; }
 .assessment-table button { background: #fff; border:0; border-right:1px solid #eceef2;border-bottom:1px solid #eceef2;padding:9px 12px;display:grid;grid-template-columns:1fr auto;gap:2px;text-align:left;align-items:center}.assessment-table button:nth-child(3n){border-right:0}.assessment-table span{font-size:8px;color:#777b87}.assessment-table b{font-size:13px;color:#363844}.assessment-table em{font-size:7px;color:#6354b2;font-style:normal}.assessment-table small{font-size:7px;color:#9a9ca5}.assessment-table svg{grid-column:2;grid-row:1/3;color:#aaa;align-self:center}
 .summary-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 12px; margin-top: 13px; }
@@ -139,3 +140,38 @@ tbody tr:last-child td { border: 0; }
 @media(max-width:1050px){.metrics{grid-template-columns:repeat(2,1fr)}.summary-grid{grid-template-columns:1fr}.assessment-content{grid-template-columns:1fr}.chart-side{border-right:0;border-bottom:1px solid #e8eaf0}.assessment-table{grid-template-columns:repeat(2,1fr)}.assessment-table button:nth-child(3n){border-right:1px solid #eceef2}.assessment-table button:nth-child(2n){border-right:0}}
 @media(max-width:760px){.topbar{padding:0 12px}.mobile-menu{display:grid;margin-right:4px}.brand span,.top-actions .confidential,.session-user{display:none}.sidebar{transform:translateX(-100%);transition:.2s;box-shadow:5px 0 20px #2224}.sidebar.open{transform:none}.sidebar.open:after{content:"";position:fixed;left:225px;right:-100vw;top:0;bottom:0;background:#2225}.top-actions{gap:7px}main{margin-left:0}.page{padding:23px 15px 40px}.page-heading{align-items:flex-start;gap:12px}.metrics{grid-template-columns:1fr 1fr}.attention-grid,.goal-grid{grid-template-columns:1fr}.attention-item+.attention-item{border-left:0;border-top:1px solid #e9eaf0}.table-tools label{display:none}.employee-header{align-items:flex-start;flex-wrap:wrap}.employee-actions{width:100%;margin:12px 0 0}.employee-actions .confidential{margin-right:auto}.assessment-content{min-height:0}.radar-wrap{height:250px}.assessment-table{grid-template-columns:1fr}.assessment-table button,.assessment-table button:nth-child(3n){border-right:0}.summary-grid{grid-template-columns:1fr}.page h1{font-size:23px}}
 @media(max-width:480px){.metrics{grid-template-columns:1fr}.page-heading .primary{padding:9px}.page-heading .primary{font-size:0}.page-heading .primary svg{margin:0}.employee-name h1{font-size:19px}.employee-actions .confidential{display:none}.chart-side{padding-left:2px;padding-right:2px}.radar-wrap{height:230px}.scale{font-size:6px}.assessment-title{align-items:flex-start;gap:10px}.brand{font-size:14px}}
+
+@media print {
+  @page { size: A4 portrait; margin: 12mm; }
+  html, body, #root, .app-shell, main { min-height: 0; background: #fff; }
+  body { margin: 0; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .topbar, .sidebar, .breadcrumb, .employee-actions, .download-profile,
+  .edit-feedback, .feedback-edit-actions, .role-link, .toast { display: none !important; }
+  main { margin: 0; padding: 0; }
+  .page.employee-page { max-width: none; margin: 0; padding: 0; }
+  .employee-header { margin-bottom: 16px; break-after: avoid-page; }
+  .employee-header .avatar-large { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .panel, .summary-card { box-shadow: none; }
+  .assessment-panel { break-inside: auto; }
+  .assessment-content { grid-template-columns: minmax(0, 1.55fr) minmax(220px, .8fr); min-height: 0; }
+  .radar-wrap { height: 245px; }
+  .radar-wrap .recharts-responsive-container, .radar-wrap svg { width: 100% !important; }
+  .assessment-table button { break-inside: avoid; }
+  .summary-grid { display: block; margin-top: 14px; }
+  .summary-card {
+    display: block;
+    min-height: 0;
+    margin: 0 0 12px;
+    overflow: visible;
+    break-inside: auto;
+  }
+  .summary-card + .summary-card { break-before: page; }
+  .summary-head { break-after: avoid-page; }
+  .summary-card ul, .summary-card ul.scrollable {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    scrollbar-gutter: auto;
+  }
+  .summary-card li { break-inside: avoid; font-size: 9px; }
+}

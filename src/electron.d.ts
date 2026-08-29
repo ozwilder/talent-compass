@@ -12,6 +12,7 @@ declare global {
       saveSnapshot: (snapshot: TalentSnapshot) => Promise<void>
       backupDatabase: () => Promise<string | null>
       connectionInfo: () => Promise<{ databasePath: string; configPath: string }>
+      exportEmployeePdf: (employeeName: string) => Promise<string | null>
     }
   }
 }

@@ -41,7 +41,7 @@ export async function exportTalentWorkbook(people: Person[], profiles: Record<nu
       `AS-${person.id}`,
       employeeKey(person),
       'Current',
-      score(profile, 'NPS'),
+      score(profile, 'NPF'),
       score(profile, 'Clarity'),
       score(profile, 'Strategy'),
       score(profile, 'Quality'),
@@ -109,7 +109,7 @@ export async function exportTalentWorkbook(people: Person[], profiles: Record<nu
     },
     {
       sheet: 'Assessments',
-      data: sheet(['assessment_id', 'employee_id', 'review_period', 'score_nps', 'score_clarity', 'score_strategy', 'score_quality', 'score_help_other', 'score_build_on_other', 'score_delivery', 'promotion_readiness', 'last_updated'], assessments),
+      data: sheet(['assessment_id', 'employee_id', 'review_period', 'score_npf', 'score_clarity', 'score_strategy', 'score_quality', 'score_help_other', 'score_build_on_other', 'score_delivery', 'promotion_readiness', 'last_updated'], assessments),
       stickyRowsCount: 1,
     },
     {

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import {
   CalendarDays, Check, ChevronDown, ChevronRight, CircleAlert,
-  ClipboardCheck, CloudUpload, FileText, Flag, Home, LayoutDashboard,
+  ClipboardCheck, CloudUpload, Download, FileText, Flag, Home, LayoutDashboard,
   Menu, MessageSquareText, MoreHorizontal, Pencil, Plus, Search,
   ShieldCheck, Sparkles, Target, Trash2, TrendingUp, Upload, Users, X,
 } from 'lucide-react'
@@ -24,7 +24,24 @@ const people: Person[] = [
   { id: 5, name: 'Taylor Brooks', initials: 'TB', role: 'Product Marketing Manager', level: 'Level 63', tenureMonths: 30, lastRewardPercent: 100, discipline: 'Marketing', status: 'On track', goals: '4 of 4', actions: 1, updated: 'Aug 15', accent: '#9b5e91' },
 ]
 
-const dimensions = ['NPS', 'Clarity', 'Strategy', 'Quality', 'Help Other', 'Build on Other', 'Delivery']
+const dimensions = ['NPF', 'Clarity', 'Strategy', 'Quality', 'Help Other', 'Build on Other', 'Delivery']
+const pmExpectationsByLevel: Record<number, string> = {
+  61: 'Works independently on small-to-medium feature work defined by others. Seeks guidance from more experienced partners, asks the right questions, and prioritizes tasks with support during discovery.',
+  62: 'Works independently and proactively on medium-to-large features with little direction. Is highly proficient in some areas, guides others, collaborates efficiently across teams, and can lead a 12-month roadmap for a feature or scope.',
+  63: 'Independently leads complex, ambiguous efforts with significant impact and in-team integrations. Influences at M1 level, builds a product-domain vision beyond 12 months, shows early strategic thinking, and supports others through reviews, advice, and mentoring.',
+  64: 'Drives a product pillar or area across teams with mid-term influence. Leads major scenarios and features that make a notable business contribution, turns ambiguous cross-pillar requirements into a clear plan, and influences at M2 level.',
+  65: 'Creates longer-term impact across groups and disciplines, often through horizontal initiatives. Builds relationships across Microsoft and with third parties, brings Horizon 2 strategic thinking, provides thought leadership and clarity, and mentors senior PMs.',
+  66: 'Drives strategic vision across M3 areas and creates practices, approaches, and tools that help the organization execute. Influences VP and CVP leaders with a two-to-three-year horizon, delivers strategic business impact across disciplines, builds healthy partnerships, and shapes team culture.',
+  67: 'Operates at partner level, driving strategic vision across disciplines and divisions with impact at MSEC or industry level. Partners with senior leaders to set and execute strategy, shapes key stakeholder decisions, provides expert counsel, and acts as an agent of cultural change.',
+}
+
+function expectationForLevel(level: number, discipline: string) {
+  if (discipline !== 'Product Management') {
+    return `The PMs By Level source does not define ${discipline} expectations for this level.`
+  }
+  return pmExpectationsByLevel[level] ?? 'No Product Management expectation is available for this level in the PMs By Level source.'
+}
+
 type EvidenceInput = {
   category: string
   classification: 'positive' | 'improve' | 'promotion'
@@ -40,6 +57,20 @@ const makeAssessment = (scores: number[], evidence: number[]) => dimensions.map(
   evidence: evidence[index],
   label: scores[index] >= 4 ? 'Frequently exceeds' : scores[index] >= 3 ? 'Meets' : 'Partially meets',
 }))
+
+const normalizeProfiles = (storedProfiles: Record<number, Profile>) => Object.fromEntries(
+  Object.entries(storedProfiles).map(([id, profile]) => [id, {
+    ...profile,
+    assessment: profile.assessment.map(item => ({
+      ...item,
+      dimension: item.dimension === 'NPS' ? 'NPF' : item.dimension,
+    })),
+    feedbackEntries: profile.feedbackEntries?.map(entry => ({
+      ...entry,
+      category: entry.category === 'NPS' ? 'NPF' : entry.category,
+    })),
+  }]),
+) as Record<number, Profile>
 
 const profiles: Record<number, Profile> = {
   1: {
@@ -194,9 +225,11 @@ function App() {
         const stored = await talentData.load()
         if (!mounted) return
         if (stored) {
+          const normalizedProfiles = normalizeProfiles(stored.profiles)
           setTeam(stored.people)
-          setProfileData(stored.profiles)
+          setProfileData(normalizedProfiles)
           setSelected(stored.people[0] ?? null)
+          await talentData.save({ people: stored.people, profiles: normalizedProfiles })
         } else {
           await talentData.save({ people, profiles })
         }
@@ -403,7 +436,7 @@ function App() {
 
       <main>
         {active === 'person' && selected ? (
-          <EmployeeDetail person={selected} profile={profileData[selected.id]} openEvidence={() => setEvidenceOpen(true)} openCategory={setCategoryOpen} deleteFeedback={entryIds => deleteFeedback(selected.id, entryIds)} />
+          <EmployeeDetail person={selected} profile={profileData[selected.id]} openEvidence={() => setEvidenceOpen(true)} openCategory={setCategoryOpen} deleteFeedback={entryIds => deleteFeedback(selected.id, entryIds)} notify={notify} />
         ) : active === 'goals' ? (
           <GoalsPage people={team} selectPerson={(p) => { setSelected(p); setActive('person') }} />
         ) : active === 'actions' ? (
@@ -508,15 +541,43 @@ function Overview({ filtered, teamCount, query, setQuery, selectPerson, openImpo
   </div>
 }
 
-function EmployeeDetail({ person, profile, openEvidence, openCategory, deleteFeedback }: {
+function EmployeeDetail({ person, profile, openEvidence, openCategory, deleteFeedback, notify }: {
   person: Person
   profile: Profile
   openEvidence: () => void
   openCategory: (category: string) => void
   deleteFeedback: (entryIds: string[]) => Promise<void>
+  notify: (message: string) => void
 }) {
   const evidenceTotal = profile.assessment.reduce((sum, item) => sum + item.evidence, 0)
   const sufficientDimensions = profile.assessment.filter(item => item.evidence >= 3).length
+  const currentLevel = Number(person.level.match(/\d+/)?.[0])
+  const nextLevel = currentLevel + 1
+  const currentLevelExpectation = expectationForLevel(currentLevel, person.discipline)
+  const nextLevelExpectation = expectationForLevel(nextLevel, person.discipline)
+  const [exportingPdf, setExportingPdf] = useState(false)
+  const downloadPdf = async () => {
+    const collapsedDetails = Array.from(
+      document.querySelectorAll<HTMLDetailsElement>('.employee-page .expectations details:not([open])'),
+    )
+    try {
+      setExportingPdf(true)
+      collapsedDetails.forEach(detail => {
+        detail.open = true
+      })
+      await document.fonts.ready
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+      const savedPath = await talentData.exportEmployeePdf(person.name)
+      if (savedPath) notify('Offline PDF snapshot saved')
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'The PDF snapshot could not be created.')
+    } finally {
+      collapsedDetails.forEach(detail => {
+        detail.open = false
+      })
+      setExportingPdf(false)
+    }
+  }
   const downloadProfile = () => {
     const bullets = (items: string[]) => items.map(item => `- ${item}`).join('\n')
     const assessmentRows = profile.assessment
@@ -555,9 +616,11 @@ function EmployeeDetail({ person, profile, openEvidence, openCategory, deleteFee
       '',
       '## Current role expectations',
       '',
-      '- **Scope & outcomes:** Leads complex product areas with measurable customer and business impact.',
-      '- **Influence & leadership:** Aligns stakeholders across functions and creates leverage beyond immediate work.',
-      '- **Craft & execution:** Delivers high-quality outcomes through clear strategy, learning, and adaptation.',
+      `**${person.level}:** ${currentLevelExpectation}`,
+      '',
+      '## Next-level role expectations',
+      '',
+      `**Level ${nextLevel}:** ${nextLevelExpectation}`,
       '',
     ].join('\n')
     const url = URL.createObjectURL(new Blob([markdown], { type: 'text/markdown;charset=utf-8' }))
@@ -575,7 +638,7 @@ function EmployeeDetail({ person, profile, openEvidence, openCategory, deleteFee
     <section className="employee-header">
       <Avatar person={person} large />
       <div className="employee-name"><div><h1>{person.name}</h1><span className="level">{person.level.replace('Level ', 'L')}</span><span className="employee-fact"><b>Tenure</b>{person.tenureMonths} months</span><span className="employee-fact reward"><b>Last Reward</b>{person.lastRewardPercent}%</span></div><p>{person.role} · {person.discipline}</p><small>Last updated {person.updated}, 2026</small></div>
-      <div className="employee-actions"><span className="confidential"><ShieldCheck size={14} /> Manager confidential</span><button className="primary" onClick={openEvidence}><Plus size={17} /> Add evidence</button></div>
+      <div className="employee-actions"><span className="confidential"><ShieldCheck size={14} /> Manager confidential</span><button className="secondary pdf-download" type="button" disabled={exportingPdf} onClick={() => void downloadPdf()}><Download size={16} /> {exportingPdf ? 'Creating PDF…' : 'Download PDF'}</button><button className="primary" onClick={openEvidence}><Plus size={17} /> Add evidence</button></div>
     </section>
     <section className="panel assessment-panel">
       <div className="section-title assessment-title">
@@ -601,12 +664,17 @@ function EmployeeDetail({ person, profile, openEvidence, openCategory, deleteFee
         <div className="expectations">
           <div className="expectation-head"><div><span>CURRENT ROLE EXPECTATIONS</span><h3>{person.role} · {person.level.replace('Level ', 'L')}</h3></div></div>
           <div className="coverage"><div><span>Evidence coverage</span><strong>{evidenceTotal} items</strong></div><i><b style={{ width: `${sufficientDimensions / profile.assessment.length * 100}%` }} /></i><small>Sufficient evidence in {sufficientDimensions} of {profile.assessment.length} dimensions</small></div>
-          {[
-            ['Scope & outcomes', 'Leads complex product areas with measurable customer and business impact.'],
-            ['Influence & leadership', 'Aligns stakeholders across functions and creates leverage beyond immediate work.'],
-            ['Craft & execution', 'Delivers high-quality outcomes through clear strategy, learning, and adaptation.'],
-          ].map(([title, text], i) => <details key={title} open={i === 0}><summary>{title}<ChevronDown size={16} /></summary><p>{text}</p></details>)}
-          <button className="role-link">Open Role Library reference <ChevronRight size={14} /></button>
+          <div className="level-expectation-grid">
+            <article className="level-expectation-card current">
+              <div><span>Current level</span><strong>L{currentLevel}</strong></div>
+              <p>{currentLevelExpectation}</p>
+            </article>
+            <article className="level-expectation-card next">
+              <div><span>Next level</span><strong>L{nextLevel}</strong></div>
+              <p>{nextLevelExpectation}</p>
+            </article>
+          </div>
+          <small className="expectation-source">Source: PMs By Level · Product Management only</small>
         </div>
       </div>
       <div className="assessment-table">

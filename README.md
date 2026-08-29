@@ -114,6 +114,7 @@ The workbook is read locally and is not uploaded. Excel is an optional import/ex
 
 - Team overview with attention signals, goal progress, and Connect status
 - Employee profile with a level-relative radar chart and evidence rows
+- Offline PDF employee snapshots with full visual assessment and paginated evidence sections
 - Markdown employee-profile export
 - Positive impact, improvement areas, and promotion-case evidence
 - Transactional local SQLite persistence and database backup
@@ -129,7 +130,7 @@ The prototype uses a manager-confirmed evidence model rather than automated prom
 
 The sample CSV exposes one manually editable score column per radar axis:
 
-- `score_nps`
+- `score_npf`
 - `score_clarity`
 - `score_strategy`
 - `score_quality`
