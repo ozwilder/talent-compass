@@ -14,6 +14,7 @@ import './App.css'
 import { talentData } from './dataLayer'
 import { exportTalentWorkbook } from './exportWorkbook'
 import { importTalentWorkbook } from './workbook'
+import type { ActionInput, ActionItem } from './electron'
 import type { FeedbackEntry, Person, Profile } from './workbook'
 
 const people: Person[] = [
@@ -203,9 +204,23 @@ function goalCompletion(value: string) {
   return total > 0 ? Math.round(complete / total * 100) : 0
 }
 
+const formatActionDate = (value: string) => {
+  const parsed = new Date(`${value.slice(0, 10)}T00:00:00`)
+  return Number.isNaN(parsed.getTime())
+    ? value
+    : parsed.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
+const actionStatusLabels: Record<ActionItem['status'], string> = {
+  open: 'Open',
+  in_progress: 'In progress',
+  completed: 'Completed',
+}
+
 function App() {
   const [team, setTeam] = useState<Person[]>(people)
   const [profileData, setProfileData] = useState<Record<number, Profile>>(profiles)
+  const [actionItems, setActionItems] = useState<ActionItem[]>([])
   const [active, setActive] = useState('overview')
   const [selected, setSelected] = useState<Person | null>(people[0])
   const [query, setQuery] = useState('')
@@ -233,6 +248,8 @@ function App() {
         } else {
           await talentData.save({ people, profiles })
         }
+        const storedActions = await talentData.listActions()
+        if (mounted) setActionItems(storedActions)
       } catch (error) {
         if (!mounted) return
         setToast(error instanceof Error ? error.message : 'SQLite data could not be loaded.')
@@ -269,8 +286,10 @@ function App() {
     try {
       const imported = await importTalentWorkbook(workbookFile, photoFiles)
       await talentData.save({ people: imported.people, profiles: imported.profiles })
+      const importedActions = await talentData.replaceActionsFromSnapshot(imported)
       setTeam(imported.people)
       setProfileData(imported.profiles)
+      setActionItems(importedActions)
       setSelected(null)
       setActive('overview')
       setImportOpen(false)
@@ -291,7 +310,7 @@ function App() {
 
   const exportWorkbook = async () => {
     try {
-      await exportTalentWorkbook(team, profileData)
+      await exportTalentWorkbook(team, profileData, actionItems)
       notify('Excel export created')
     } catch (error) {
       notify(error instanceof Error ? error.message : 'The Excel export could not be created.')
@@ -400,6 +419,18 @@ function App() {
     notify('Feedback updated in SQLite')
   }
 
+  const saveAction = async (action: ActionInput) => {
+    const saved = await talentData.saveAction(action)
+    setActionItems(current => {
+      const exists = current.some(item => item.id === saved.id)
+      return exists
+        ? current.map(item => item.id === saved.id ? saved : item)
+        : [...current, saved]
+    })
+  }
+
+  const openActionCount = actionItems.filter(item => item.status !== 'completed').length
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -418,7 +449,7 @@ function App() {
           {nav.map(item => <button key={item.id} className={active === item.id ? 'active' : ''} onClick={() => {
             setActive(item.id); setSelected(null); setMobileNav(false)
             if (item.id === 'import') setImportOpen(true)
-          }}><item.icon size={18} />{item.label}{item.id === 'actions' && <b>7</b>}</button>)}
+          }}><item.icon size={18} />{item.label}{item.id === 'actions' && <b>{openActionCount}</b>}</button>)}
         </div>
         <div className="nav-group team-nav">
           <p>MY TEAM <span>{team.length}</span></p>
@@ -440,9 +471,9 @@ function App() {
         ) : active === 'goals' ? (
           <GoalsPage people={team} selectPerson={(p) => { setSelected(p); setActive('person') }} />
         ) : active === 'actions' ? (
-          <ActionsPage notify={notify} />
+          <ActionsPage people={team} actions={actionItems} onSave={saveAction} notify={notify} />
         ) : (
-          <Overview filtered={filtered} teamCount={team.length} query={query} setQuery={setQuery} selectPerson={(p) => { setSelected(p); setActive('person') }} openImport={() => setImportOpen(true)} />
+          <Overview filtered={filtered} teamCount={team.length} actions={actionItems} query={query} setQuery={setQuery} selectPerson={(p) => { setSelected(p); setActive('person') }} openImport={() => setImportOpen(true)} />
         )}
       </main>
 
@@ -498,9 +529,10 @@ function App() {
   )
 }
 
-function Overview({ filtered, teamCount, query, setQuery, selectPerson, openImport }: {
-  filtered: Person[]; teamCount: number; query: string; setQuery: (s: string) => void; selectPerson: (p: Person) => void; openImport: () => void
+function Overview({ filtered, teamCount, actions, query, setQuery, selectPerson, openImport }: {
+  filtered: Person[]; teamCount: number; actions: ActionItem[]; query: string; setQuery: (s: string) => void; selectPerson: (p: Person) => void; openImport: () => void
 }) {
+  const openActions = actions.filter(item => item.status !== 'completed')
   return <div className="page">
     <div className="page-heading">
       <div><p className="eyebrow">WEDNESDAY, AUGUST 19</p><h1>Good morning, Oz</h1><p>Here is where your team needs attention this week.</p></div>
@@ -510,7 +542,7 @@ function Overview({ filtered, teamCount, query, setQuery, selectPerson, openImpo
       <article><div className="metric-icon purple"><Users /></div><div><span>Team members</span><strong>{teamCount}</strong><small>Loaded from workbook</small></div></article>
       <article><div className="metric-icon amber"><MessageSquareText /></div><div><span>Connects to update</span><strong>2</strong><small className="warning">Due within 14 days</small></div></article>
       <article><div className="metric-icon blue"><Target /></div><div><span>Goals needing review</span><strong>3</strong><small>1 overdue</small></div></article>
-      <article><div className="metric-icon green"><Flag /></div><div><span>Open commitments</span><strong>7</strong><small>2 due this week</small></div></article>
+      <article><div className="metric-icon green"><Flag /></div><div><span>Open commitments</span><strong>{openActions.length}</strong><small>Tracked in Actions</small></div></article>
     </section>
     <section className="panel attention">
       <div className="section-title"><div><span className="pulse" />Needs your attention</div><button>View all <ChevronRight size={15} /></button></div>
@@ -532,7 +564,7 @@ function Overview({ filtered, teamCount, query, setQuery, selectPerson, openImpo
             <td><span className="level">{person.level.replace('Level ', 'L')}</span></td>
             <td><Status value={person.status} /></td>
             <td><div className="progress-cell"><span>{person.goals}</span><i><b style={{ width: `${goalCompletion(person.goals)}%` }} /></i></div></td>
-            <td>{person.actions || <span className="muted">—</span>}</td><td>{person.updated}</td><td><MoreHorizontal size={17} /></td>
+            <td>{openActions.filter(item => item.employeeId === person.id).length || <span className="muted">—</span>}</td><td>{person.updated}</td><td><MoreHorizontal size={17} /></td>
           </tr>)}</tbody>
         </table>
       </div>
@@ -762,11 +794,145 @@ function GoalsPage({ people, selectPerson }: { people: Person[]; selectPerson: (
   </div>
 }
 
-function ActionsPage({ notify }: { notify: (s: string) => void }) {
-  return <div className="page"><div className="page-heading"><div><p className="eyebrow">FOLLOW-THROUGH</p><h1>Actions & commitments</h1><p>Keep employee actions and manager promises visible in one place.</p></div><button className="primary" onClick={() => notify('Action created')}><Plus size={17} /> Add action</button></div>
-    <section className="panel actions-list"><div className="section-title"><div>Open items <span className="count">7 items</span></div><button className="secondary">All owners <ChevronDown size={14} /></button></div>
-      {['Create leadership opportunity for Alex', 'Review Jamie’s reliability evidence', 'Schedule coaching session with Sam', 'Request design partner feedback for Priya', 'Close Taylor’s launch retrospective'].map((x, i) => <div className="action-row large" key={x}><button className="check-circle" onClick={() => notify(`Completed: ${x}`)} /><div><strong>{x}</strong><span>{i % 2 ? 'Employee action' : 'Manager commitment'} · Due Aug {22 + i * 3}</span></div><em>{i < 2 ? 'Due soon' : 'In progress'}</em><MoreHorizontal /></div>)}
+function ActionsPage({ people, actions, onSave, notify }: {
+  people: Person[]
+  actions: ActionItem[]
+  onSave: (action: ActionInput) => Promise<void>
+  notify: (message: string) => void
+}) {
+  const [selectedEmployees, setSelectedEmployees] = useState<number[]>([])
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [editingAction, setEditingAction] = useState<ActionItem | null>(null)
+  const visibleActions = useMemo(() => actions
+    .filter(action => !selectedEmployees.length || selectedEmployees.includes(action.employeeId))
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.enteredAt.localeCompare(b.enteredAt)), [actions, selectedEmployees])
+  const peopleById = useMemo(() =>
+    new Map(people.map(person => [person.id, person])), [people])
+  const filterLabel = selectedEmployees.length === 0
+    ? 'All employees'
+    : selectedEmployees.length === 1
+      ? peopleById.get(selectedEmployees[0])?.name ?? '1 employee'
+      : `${selectedEmployees.length} employees`
+
+  const toggleEmployee = (employeeId: number) => {
+    setSelectedEmployees(current => current.includes(employeeId)
+      ? current.filter(id => id !== employeeId)
+      : [...current, employeeId])
+  }
+
+  const openNewAction = () => {
+    setEditingAction(null)
+    setDrawerOpen(true)
+  }
+
+  const openEditAction = (action: ActionItem) => {
+    setEditingAction(action)
+    setDrawerOpen(true)
+  }
+
+  const save = async (action: ActionInput) => {
+    await onSave(action)
+    notify(action.id ? 'Action updated in SQLite' : 'Action added to SQLite')
+    setDrawerOpen(false)
+    setEditingAction(null)
+  }
+
+  return <div className="page">
+    <div className="page-heading"><div><p className="eyebrow">FOLLOW-THROUGH</p><h1>Actions & commitments</h1><p>Keep employee actions and manager promises visible in one place.</p></div><button className="primary" onClick={openNewAction}><Plus size={17} /> Add action</button></div>
+    <section className="panel actions-list">
+      <div className="section-title action-list-head">
+        <div>Action list <span className="count">{visibleActions.length} {visibleActions.length === 1 ? 'item' : 'items'}</span></div>
+        <details className="action-filter">
+          <summary className="secondary">{filterLabel}<ChevronDown size={14} /></summary>
+          <div className="action-filter-menu">
+            <button type="button" className={!selectedEmployees.length ? 'active' : ''} onClick={() => setSelectedEmployees([])}>
+              <span className="filter-check">{!selectedEmployees.length && <Check size={12} />}</span>All employees
+            </button>
+            {people.map(person => <label key={person.id}>
+              <input type="checkbox" checked={selectedEmployees.includes(person.id)} onChange={() => toggleEmployee(person.id)} />
+              <span className="filter-check">{selectedEmployees.includes(person.id) && <Check size={12} />}</span><Avatar person={person} /><span>{person.name}<small>{person.level}</small></span>
+            </label>)}
+          </div>
+        </details>
+      </div>
+      <div className="table-wrap">
+        <table className="action-table">
+          <thead><tr><th>Due date</th><th>Description</th><th>Employee</th><th>Entered by</th><th>Entered date</th><th>Status</th><th /></tr></thead>
+          <tbody>
+            {visibleActions.map(action => {
+              const person = peopleById.get(action.employeeId)
+              return <tr key={action.id} onClick={() => openEditAction(action)}>
+                <td><strong className="action-due">{formatActionDate(action.dueDate)}</strong></td>
+                <td className="action-description">{action.description}</td>
+                <td>{person ? <div className="action-person"><Avatar person={person} /><span>{person.name}</span></div> : 'Unknown employee'}</td>
+                <td>{action.enteredBy === 'manager' ? 'Manager' : 'Employee'}</td>
+                <td>{formatActionDate(action.enteredAt)}</td>
+                <td><span className={`action-status ${action.status}`}>{actionStatusLabels[action.status]}</span></td>
+                <td><button className="edit-action" type="button" onClick={event => { event.stopPropagation(); openEditAction(action) }} aria-label={`Edit ${action.description}`}><Pencil size={14} /></button></td>
+              </tr>
+            })}
+          </tbody>
+        </table>
+        {!visibleActions.length && <div className="empty-actions">No actions match the selected employees.</div>}
+      </div>
     </section>
+    {drawerOpen && <ActionDrawer
+      key={editingAction?.id ?? 'new-action'}
+      people={people}
+      action={editingAction}
+      close={() => { setDrawerOpen(false); setEditingAction(null) }}
+      onSave={save}
+    />}
+  </div>
+}
+
+function ActionDrawer({ people, action, close, onSave }: {
+  people: Person[]
+  action: ActionItem | null
+  close: () => void
+  onSave: (action: ActionInput) => Promise<void>
+}) {
+  const defaultDueDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const data = new FormData(event.currentTarget)
+    setSaving(true)
+    setError('')
+    try {
+      await onSave({
+        id: action?.id,
+        employeeId: Number(data.get('employeeId')),
+        description: String(data.get('description')).trim(),
+        dueDate: String(data.get('dueDate')),
+        status: String(data.get('status')) as ActionItem['status'],
+        enteredBy: String(data.get('enteredBy')) as ActionItem['enteredBy'],
+      })
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'The action could not be saved.')
+      setSaving(false)
+    }
+  }
+
+  return <div className="drawer-backdrop" onMouseDown={close}>
+    <aside className="drawer action-drawer" onMouseDown={event => event.stopPropagation()}>
+      <div className="modal-head"><div><span className="modal-icon"><ClipboardCheck /></span><div><h2>{action ? 'Edit action' : 'Add action'}</h2><p>{action ? 'Update the action details and ownership.' : 'Create a follow-through item for a team member.'}</p></div></div><button className="icon-button" onClick={close}><X /></button></div>
+      <form onSubmit={event => void submit(event)}>
+        <label>Employee<select name="employeeId" defaultValue={action?.employeeId ?? people[0]?.id} required>{people.map(person => <option key={person.id} value={person.id}>{person.name} · {person.level}</option>)}</select></label>
+        <label>Action description<textarea name="description" defaultValue={action?.description ?? ''} placeholder="Describe the action or commitment…" required /></label>
+        <div className="form-row">
+          <label>Due date<input name="dueDate" type="date" defaultValue={action?.dueDate ?? defaultDueDate} required /></label>
+          <label>Status<select name="status" defaultValue={action?.status ?? 'open'}><option value="open">Open</option><option value="in_progress">In progress</option><option value="completed">Completed</option></select></label>
+        </div>
+        <label>Entered by<select name="enteredBy" defaultValue={action?.enteredBy ?? 'manager'}><option value="manager">Manager</option><option value="employee">Employee</option></select></label>
+        <label>Entered date<input value={action ? formatActionDate(action.enteredAt) : 'Set automatically when saved'} disabled /></label>
+        {error && <div className="drawer-error"><CircleAlert size={15} />{error}</div>}
+        <div className="sensitivity-hint"><ShieldCheck /><span><b>Manager workspace.</b> This action is linked to the selected employee and stored in the local SQLite database.</span></div>
+        <div className="modal-actions"><button type="button" className="secondary" onClick={close}>Cancel</button><button className="primary" disabled={saving}>{saving ? 'Saving…' : action ? 'Save changes' : 'Add action'}</button></div>
+      </form>
+    </aside>
   </div>
 }
 

@@ -1,4 +1,4 @@
-import type { TalentSnapshot } from './electron'
+import type { ActionInput, TalentSnapshot } from './electron'
 
 const desktopApi = () => {
   if (!window.talentCompass) {
@@ -10,6 +10,9 @@ const desktopApi = () => {
 export const talentData = {
   load: () => desktopApi().loadSnapshot(),
   save: (snapshot: TalentSnapshot) => desktopApi().saveSnapshot(snapshot),
+  listActions: () => desktopApi().listActions(),
+  saveAction: (action: ActionInput) => desktopApi().saveAction(action),
+  replaceActionsFromSnapshot: (snapshot: TalentSnapshot) => desktopApi().replaceActionsFromSnapshot(snapshot),
   backup: () => desktopApi().backupDatabase(),
   connectionInfo: () => desktopApi().connectionInfo(),
   exportEmployeePdf: (employeeName: string) => desktopApi().exportEmployeePdf(employeeName),

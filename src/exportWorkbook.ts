@@ -1,5 +1,6 @@
 import writeExcelFile from 'write-excel-file/browser'
 import type { SheetData } from 'write-excel-file/browser'
+import type { ActionItem } from './electron'
 import type { Person, Profile } from './workbook'
 
 const header = (value: string) => ({
@@ -14,7 +15,7 @@ const sheet = (headers: string[], rows: (string | number | boolean | null)[][]):
   ...rows,
 ]
 
-export async function exportTalentWorkbook(people: Person[], profiles: Record<number, Profile>) {
+export async function exportTalentWorkbook(people: Person[], profiles: Record<number, Profile>, actionItems: ActionItem[]) {
   const today = new Date().toISOString().slice(0, 10)
   const employeeKey = (person: Person) => `TC-${String(person.id).padStart(3, '0')}`
   const score = (profile: Profile, dimension: string) =>
@@ -84,21 +85,28 @@ export async function exportTalentWorkbook(people: Person[], profiles: Record<nu
   })
 
   const goals: (string | number)[][] = []
-  const actions: (string | number)[][] = []
+  const actionRows: (string | number)[][] = []
   people.forEach(person => {
     const employeeId = employeeKey(person)
     const [complete, total] = person.goals.split(' of ').map(Number)
     for (let index = 0; index < total; index += 1) {
       goals.push([`GO-${person.id}-${index + 1}`, employeeId, 'Current', `Goal ${index + 1}`, index < complete ? 100 : 0, index < complete ? 'Completed' : 'Not started'])
     }
-    const profile = profiles[person.id]
-    const actionGroups: Array<[string, string[][]]> = [
-      ['Employee', profile.employeeActions],
-      ['Manager', profile.managerCommitments],
-    ]
-    actionGroups.forEach(([owner, items]) => items.forEach((item, index) => {
-      actions.push([`AC-${person.id}-${owner}-${index + 1}`, employeeId, owner, item[0], item[1], item[2]])
-    }))
+  })
+  actionItems.forEach(action => {
+    const person = people.find(candidate => candidate.id === action.employeeId)
+    if (!person) return
+    actionRows.push([
+      action.id,
+      employeeKey(person),
+      action.enteredBy === 'manager' ? 'Manager' : 'Employee',
+      action.description,
+      action.dueDate,
+      action.enteredAt.slice(0, 10),
+      action.status === 'in_progress'
+        ? 'In progress'
+        : action.status[0].toUpperCase() + action.status.slice(1),
+    ])
   })
 
   await writeExcelFile([
@@ -124,7 +132,7 @@ export async function exportTalentWorkbook(people: Person[], profiles: Record<nu
     },
     {
       sheet: 'Actions',
-      data: sheet(['action_id', 'employee_id', 'owner_type', 'action', 'due_date', 'status'], actions),
+      data: sheet(['action_id', 'employee_id', 'owner_type', 'action', 'due_date', 'entered_date', 'status'], actionRows),
       stickyRowsCount: 1,
     },
   ], { fontFamily: 'Arial', fontSize: 10 }).toFile(`talent-compass-export-${today}.xlsx`)

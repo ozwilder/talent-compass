@@ -87,6 +87,8 @@ An administrator can close the application and edit:
 
 All renderer reads and writes go through `src/dataLayer.ts`, the protected Electron preload API, and `electron/data-store.cjs`. Workbook imports and Add Evidence updates are committed to SQLite before the interface is updated.
 
+Actions and commitments are stored as individual rows in the `action_items` table rather than embedded in the profile snapshot. Each row records its employee, description, due date, automatic entry timestamp, status, and whether it was entered by the manager or employee. Existing profile actions are migrated once, and workbook imports replace the action rows alongside the imported team.
+
 New feedback records retain their original radar category, score, classification, and date. This allows edit mode to delete selected feedback and reverse its contribution to the category average. Feedback saved before this metadata was introduced is shown as a locked legacy item because its original score cannot be reconstructed safely.
 
 Selecting a category row beneath the radar chart opens its feedback drawer. Metadata-backed records show their text, date, and original score and can be updated or deleted. Score edits replace the record's previous contribution to the running average; legacy category counts remain read-only.
@@ -119,6 +121,7 @@ The workbook is read locally and is not uploaded. Excel is an optional import/ex
 - Positive impact, improvement areas, and promotion-case evidence
 - Transactional local SQLite persistence and database backup
 - Connect and goal tracking
+- Due-date-sorted action workspace with employee filtering and add/edit support
 - Excel import/export for migration and bulk editing
 - Five varied synthetic employee profiles covering strong performance, development needs, evidence gaps, and promotion-readiness scenarios
 - Downloadable sample import files in `public/mock-data/`

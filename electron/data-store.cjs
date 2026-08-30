@@ -1,4 +1,43 @@
 const { DatabaseSync } = require('node:sqlite')
+const { randomUUID } = require('node:crypto')
+
+const actionStatuses = new Set(['open', 'in_progress', 'completed'])
+const actionAuthors = new Set(['manager', 'employee'])
+
+function normalizeLegacyDate(value) {
+  const text = String(value ?? '').trim()
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text
+  const parsed = new Date(`${text} ${new Date().getFullYear()}`)
+  return Number.isNaN(parsed.getTime()) ? new Date().toISOString().slice(0, 10) : parsed.toISOString().slice(0, 10)
+}
+
+function normalizeLegacyStatus(value) {
+  const normalized = String(value ?? '').trim().toLowerCase().replaceAll(' ', '_')
+  if (normalized === 'not_started') return 'open'
+  return actionStatuses.has(normalized) ? normalized : 'open'
+}
+
+function legacyActionsFromSnapshot(snapshot, enteredAt = new Date().toISOString()) {
+  return snapshot.people.flatMap(person => {
+    const profile = snapshot.profiles[person.id]
+    const groups = [
+      ['employee', profile.employeeActions ?? []],
+      ['manager', profile.managerCommitments ?? []],
+    ]
+    return groups.flatMap(([enteredBy, items]) => items.flatMap((item, index) => {
+      const description = String(item[0] ?? '').trim()
+      return description ? [{
+        id: `legacy-${person.id}-${enteredBy}-${index + 1}`,
+        employeeId: person.id,
+        description,
+        dueDate: normalizeLegacyDate(item[1]),
+        enteredAt,
+        status: normalizeLegacyStatus(item[2]),
+        enteredBy,
+      }] : []
+    }))
+  })
+}
 
 function validateSnapshot(snapshot) {
   if (!snapshot || !Array.isArray(snapshot.people) || typeof snapshot.profiles !== 'object') {
@@ -31,6 +70,24 @@ class TalentCompassStore {
         profile_json TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS action_items (
+        id TEXT PRIMARY KEY,
+        employee_id INTEGER NOT NULL,
+        description TEXT NOT NULL,
+        due_date TEXT NOT NULL,
+        entered_at TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('open', 'in_progress', 'completed')),
+        entered_by TEXT NOT NULL CHECK (entered_by IN ('manager', 'employee')),
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS action_items_due_date_idx
+      ON action_items (due_date, entered_at);
+      CREATE INDEX IF NOT EXISTS action_items_employee_idx
+      ON action_items (employee_id);
+      CREATE TABLE IF NOT EXISTS app_migrations (
+        migration_key TEXT PRIMARY KEY,
+        completed_at TEXT NOT NULL
+      );
     `)
   }
 
@@ -41,14 +98,18 @@ class TalentCompassStore {
       ORDER BY employee_id
     `).all()
     if (records.length) {
-      return {
+      const snapshot = {
         people: records.map(record => JSON.parse(record.person_json)),
         profiles: Object.fromEntries(records.map(record =>
           [record.employee_id, JSON.parse(record.profile_json)])),
       }
+      this.migrateLegacyActions(snapshot)
+      return snapshot
     }
     const legacy = this.database.prepare('SELECT snapshot FROM app_state WHERE id = 1').get()
-    return legacy ? JSON.parse(legacy.snapshot) : null
+    const snapshot = legacy ? JSON.parse(legacy.snapshot) : null
+    if (snapshot) this.migrateLegacyActions(snapshot)
+    return snapshot
   }
 
   saveSnapshot(snapshot) {
@@ -75,6 +136,139 @@ class TalentCompassStore {
       this.database.exec('ROLLBACK')
       throw error
     }
+    this.migrateLegacyActions(validated)
+  }
+
+  migrateLegacyActions(snapshot) {
+    const migrationKey = 'profile-actions-to-action-items-v1'
+    if (this.database.prepare('SELECT 1 FROM app_migrations WHERE migration_key = ?').get(migrationKey)) return
+
+    const insert = this.database.prepare(`
+      INSERT OR IGNORE INTO action_items
+        (id, employee_id, description, due_date, entered_at, status, entered_by, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `)
+    const now = new Date().toISOString()
+    this.database.exec('BEGIN IMMEDIATE')
+    try {
+      legacyActionsFromSnapshot(snapshot, now).forEach(action => {
+        insert.run(
+          action.id,
+          action.employeeId,
+          action.description,
+          action.dueDate,
+          action.enteredAt,
+          action.status,
+          action.enteredBy,
+          now,
+        )
+      })
+      this.database.prepare(`
+        INSERT INTO app_migrations (migration_key, completed_at) VALUES (?, ?)
+      `).run(migrationKey, now)
+      this.database.exec('COMMIT')
+    } catch (error) {
+      this.database.exec('ROLLBACK')
+      throw error
+    }
+  }
+
+  replaceActionsFromSnapshot(snapshot) {
+    const validated = validateSnapshot(snapshot)
+    const insert = this.database.prepare(`
+      INSERT INTO action_items
+        (id, employee_id, description, due_date, entered_at, status, entered_by, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `)
+    const now = new Date().toISOString()
+    this.database.exec('BEGIN IMMEDIATE')
+    try {
+      this.database.exec('DELETE FROM action_items')
+      legacyActionsFromSnapshot(validated, now).forEach(action => {
+        insert.run(
+          action.id,
+          action.employeeId,
+          action.description,
+          action.dueDate,
+          action.enteredAt,
+          action.status,
+          action.enteredBy,
+          now,
+        )
+      })
+      this.database.exec('COMMIT')
+    } catch (error) {
+      this.database.exec('ROLLBACK')
+      throw error
+    }
+    return this.listActions()
+  }
+
+  listActions() {
+    return this.database.prepare(`
+      SELECT
+        id,
+        employee_id AS employeeId,
+        description,
+        due_date AS dueDate,
+        entered_at AS enteredAt,
+        status,
+        entered_by AS enteredBy
+      FROM action_items
+      ORDER BY due_date ASC, entered_at ASC, id ASC
+    `).all()
+  }
+
+  saveAction(action) {
+    const description = String(action?.description ?? '').trim()
+    const employeeId = Number(action?.employeeId)
+    const dueDate = String(action?.dueDate ?? '')
+    const status = String(action?.status ?? '')
+    const enteredBy = String(action?.enteredBy ?? '')
+    if (!description) throw new Error('Action description is required.')
+    if (!Number.isInteger(employeeId) || !this.database.prepare(
+      'SELECT 1 FROM employee_records WHERE employee_id = ?',
+    ).get(employeeId)) {
+      throw new Error('Select a valid employee for this action.')
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate) || Number.isNaN(new Date(`${dueDate}T00:00:00`).getTime())) {
+      throw new Error('Enter a valid action due date.')
+    }
+    if (!actionStatuses.has(status)) throw new Error('Select a valid action status.')
+    if (!actionAuthors.has(enteredBy)) throw new Error('Select who entered the action.')
+
+    const id = String(action.id ?? '') || randomUUID()
+    const existing = this.database.prepare(
+      'SELECT entered_at AS enteredAt FROM action_items WHERE id = ?',
+    ).get(id)
+    if (action.id && !existing) throw new Error('The action no longer exists.')
+    const now = new Date().toISOString()
+    const enteredAt = existing?.enteredAt ?? now
+    this.database.prepare(`
+      INSERT INTO action_items
+        (id, employee_id, description, due_date, entered_at, status, entered_by, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        employee_id = excluded.employee_id,
+        description = excluded.description,
+        due_date = excluded.due_date,
+        status = excluded.status,
+        entered_by = excluded.entered_by,
+        updated_at = excluded.updated_at
+    `).run(id, employeeId, description, dueDate, enteredAt, status, enteredBy, now)
+
+    return this.database.prepare(`
+      SELECT
+        id,
+        employee_id AS employeeId,
+        description,
+        due_date AS dueDate,
+        entered_at AS enteredAt,
+        status,
+        entered_by AS enteredBy
+      FROM action_items
+      WHERE id = ?
+    `).get(id)
   }
 
   checkpoint() {
