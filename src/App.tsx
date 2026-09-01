@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import {
-  CalendarDays, Check, ChevronDown, ChevronRight, CircleAlert,
+  Check, ChevronDown, ChevronRight, CircleAlert,
   ClipboardCheck, CloudUpload, Download, FileText, Flag, Home, LayoutDashboard,
   Menu, MessageSquareText, MoreHorizontal, Pencil, Plus, Search,
   ShieldCheck, Sparkles, Target, Trash2, TrendingUp, Upload, Users, X,
@@ -183,7 +183,6 @@ const profiles: Record<number, Profile> = {
 
 const nav = [
   { id: 'overview', label: 'Team overview', icon: LayoutDashboard },
-  { id: 'goals', label: 'Connects & goals', icon: Target },
   { id: 'actions', label: 'Actions', icon: ClipboardCheck },
   { id: 'import', label: 'Data ingestion', icon: CloudUpload },
 ]
@@ -192,11 +191,6 @@ function Avatar({ person, large = false }: { person: Person; large?: boolean }) 
   return <div className={`avatar ${large ? 'avatar-large' : ''}`} style={{ background: person.accent }}>
     {person.photoUrl ? <img src={person.photoUrl} alt="" /> : person.initials}
   </div>
-}
-
-function Status({ value }: { value: Person['status'] }) {
-  const icon = value === 'On track' ? <Check size={13} /> : <CircleAlert size={13} />
-  return <span className={`status ${value.toLowerCase().replaceAll(' ', '-')}`}>{icon}{value}</span>
 }
 
 function goalCompletion(value: string) {
@@ -461,15 +455,12 @@ function App() {
         <div className="sidebar-bottom">
           <button className="backup-data" onClick={exportWorkbook}><Upload size={17} /><span>Export to Excel<small>Migration copy</small></span></button>
           <button className="backup-data" onClick={backupDatabase}><FileText size={17} /><span>Back up data<small>Copy SQLite database</small></span></button>
-          <div className="cycle"><CalendarDays size={18} /><div><span>Connect cycle</span><strong>FY27 H1</strong></div><small>42 days left</small></div>
         </div>
       </aside>
 
       <main>
         {active === 'person' && selected ? (
           <EmployeeDetail person={selected} profile={profileData[selected.id]} openEvidence={() => setEvidenceOpen(true)} openCategory={setCategoryOpen} deleteFeedback={entryIds => deleteFeedback(selected.id, entryIds)} notify={notify} />
-        ) : active === 'goals' ? (
-          <GoalsPage people={team} selectPerson={(p) => { setSelected(p); setActive('person') }} />
         ) : active === 'actions' ? (
           <ActionsPage people={team} actions={actionItems} onSave={saveAction} notify={notify} />
         ) : (
@@ -540,14 +531,12 @@ function Overview({ filtered, teamCount, actions, query, setQuery, selectPerson,
     </div>
     <section className="metrics">
       <article><div className="metric-icon purple"><Users /></div><div><span>Team members</span><strong>{teamCount}</strong><small>Loaded from workbook</small></div></article>
-      <article><div className="metric-icon amber"><MessageSquareText /></div><div><span>Connects to update</span><strong>2</strong><small className="warning">Due within 14 days</small></div></article>
       <article><div className="metric-icon blue"><Target /></div><div><span>Goals needing review</span><strong>3</strong><small>1 overdue</small></div></article>
       <article><div className="metric-icon green"><Flag /></div><div><span>Open commitments</span><strong>{openActions.length}</strong><small>Tracked in Actions</small></div></article>
     </section>
     <section className="panel attention">
       <div className="section-title"><div><span className="pulse" />Needs your attention</div><button>View all <ChevronRight size={15} /></button></div>
       <div className="attention-grid">
-        <div className="attention-item"><div className="date-block"><b>AUG</b><strong>22</strong></div><div><h3>Connect preparation due</h3><p>Jamie Chen · Add impact evidence before conversation</p></div><button onClick={() => selectPerson(people[1])}>Review</button></div>
         <div className="attention-item"><div className="alert-icon"><CircleAlert /></div><div><h3>Goal has not progressed</h3><p>Sam Rivera · “Improve service reliability” · 26 days</p></div><button onClick={() => selectPerson(people[3])}>Open goal</button></div>
       </div>
     </section>
@@ -558,11 +547,10 @@ function Overview({ filtered, teamCount, actions, query, setQuery, selectPerson,
       </div>
       <div className="table-wrap">
         <table>
-          <thead><tr><th>Employee</th><th>Level</th><th>Connect status</th><th>Goal progress</th><th>Open actions</th><th>Last updated</th><th /></tr></thead>
+          <thead><tr><th>Employee</th><th>Level</th><th>Goal progress</th><th>Open actions</th><th>Last updated</th><th /></tr></thead>
           <tbody>{filtered.map(person => <tr key={person.id} onClick={() => selectPerson(person)}>
             <td><div className="person-cell"><Avatar person={person} /><div><strong>{person.name}</strong><span>{person.role}</span></div></div></td>
             <td><span className="level">{person.level.replace('Level ', 'L')}</span></td>
-            <td><Status value={person.status} /></td>
             <td><div className="progress-cell"><span>{person.goals}</span><i><b style={{ width: `${goalCompletion(person.goals)}%` }} /></i></div></td>
             <td>{openActions.filter(item => item.employeeId === person.id).length || <span className="muted">—</span>}</td><td>{person.updated}</td><td><MoreHorizontal size={17} /></td>
           </tr>)}</tbody>
@@ -623,7 +611,6 @@ function EmployeeDetail({ person, profile, openEvidence, openCategory, deleteFee
       `- **Level:** ${person.level}`,
       `- **Tenure:** ${person.tenureMonths} months`,
       `- **Last Reward:** ${person.lastRewardPercent}%`,
-      `- **Connect status:** ${person.status}`,
       `- **Last updated:** ${person.updated}, 2026`,
       '',
       '## Category evaluation',
@@ -785,13 +772,6 @@ function SummaryCard({ title, icon, tone, classification, items, entries, badge,
     </li>)}</ul>
     {editing && <div className="feedback-edit-actions"><small>{selectedIds.length ? `${selectedIds.length} selected` : 'Select feedback to delete'}</small><button type="button" disabled={!selectedIds.length} onClick={() => void deleteSelected()}><Trash2 size={13} /> Delete</button></div>}
   </article>
-}
-
-function GoalsPage({ people, selectPerson }: { people: Person[]; selectPerson: (p: Person) => void }) {
-  return <div className="page"><div className="page-heading"><div><p className="eyebrow">FY27 H1</p><h1>Connects & goals</h1><p>Track evolving priorities, outcomes, and conversation history.</p></div><button className="primary"><Plus size={17} /> New goal</button></div>
-    <div className="tabs"><button className="active">Goals</button><button>Connect conversations</button></div>
-    <section className="goal-grid">{people.map((p, i) => <article className="panel goal-card" key={p.id} onClick={() => selectPerson(p)}><div className="goal-person"><Avatar person={p} /><div><strong>{p.name}</strong><span>{p.level}</span></div><Status value={p.status} /></div><h3>{['Accelerate secure customer onboarding', 'Improve platform reliability', 'Simplify core design patterns', 'Build engineering fundamentals', 'Strengthen launch execution'][i] ?? 'Employee goal portfolio'}</h3><p>Aligned to customer and business outcomes · Updated {p.updated}</p><div className="goal-bottom"><span>{p.goals} milestones</span><i><b style={{width: `${goalCompletion(p.goals)}%`}} /></i><strong>{goalCompletion(p.goals)}%</strong></div></article>)}</section>
-  </div>
 }
 
 function ActionsPage({ people, actions, onSave, notify }: {

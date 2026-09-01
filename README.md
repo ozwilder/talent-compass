@@ -1,6 +1,6 @@
 # Talent Compass
 
-Manager-only visual workspace for tracking employee impact, Connect goals, growth, challenges, success stories, and evidence of readiness for broader scope.
+Manager-only visual workspace for tracking employee impact, goals, growth, challenges, success stories, and evidence of readiness for broader scope.
 
 ## Requirements
 
@@ -114,13 +114,13 @@ The workbook is read locally and is not uploaded. Excel is an optional import/ex
 
 ## V1 capabilities
 
-- Team overview with attention signals, goal progress, and Connect status
+- Team overview with attention signals, goal progress, and open commitments
 - Employee profile with a level-relative radar chart and evidence rows
 - Offline PDF employee snapshots with full visual assessment and paginated evidence sections
 - Markdown employee-profile export
 - Positive impact, improvement areas, and promotion-case evidence
 - Transactional local SQLite persistence and database backup
-- Connect and goal tracking
+- Goal progress tracking on the team overview
 - Due-date-sorted action workspace with employee filtering and add/edit support
 - Excel import/export for migration and bulk editing
 - Five varied synthetic employee profiles covering strong performance, development needs, evidence gaps, and promotion-readiness scenarios
