@@ -1,5 +1,5 @@
 const { app, BrowserWindow, dialog, ipcMain } = require('electron')
-const { copyFileSync } = require('node:fs')
+const { copyFileSync, writeFileSync } = require('node:fs')
 const path = require('node:path')
 const { loadConfig } = require('./config.cjs')
 const { TalentCompassStore } = require('./data-store.cjs')
@@ -10,6 +10,9 @@ let connectionConfig
 function registerStorageHandlers() {
   ipcMain.handle('storage:load', () => store.loadSnapshot())
   ipcMain.handle('storage:save', (_event, snapshot) => store.saveSnapshot(snapshot))
+  ipcMain.handle('actions:list', () => store.listActions())
+  ipcMain.handle('actions:save', (_event, action) => store.saveAction(action))
+  ipcMain.handle('actions:replace-from-snapshot', (_event, snapshot) => store.replaceActionsFromSnapshot(snapshot))
   ipcMain.handle('storage:connection-info', () => ({
     databasePath: connectionConfig.databasePath,
     configPath: connectionConfig.configPath,
@@ -24,6 +27,28 @@ function registerStorageHandlers() {
     if (result.canceled || !result.filePath) return null
     store.checkpoint()
     copyFileSync(connectionConfig.databasePath, result.filePath)
+    return result.filePath
+  })
+
+  ipcMain.handle('report:export-pdf', async (event, employeeName) => {
+    const safeName = String(employeeName)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '') || 'employee'
+    const result = await dialog.showSaveDialog({
+      title: 'Save employee snapshot',
+      defaultPath: `${safeName}-talent-snapshot.pdf`,
+      filters: [{ name: 'PDF document', extensions: ['pdf'] }],
+    })
+    if (result.canceled || !result.filePath) return null
+
+    const pdf = await event.sender.printToPDF({
+      displayHeaderFooter: false,
+      pageSize: 'A4',
+      preferCSSPageSize: true,
+      printBackground: true,
+    })
+    writeFileSync(result.filePath, pdf)
     return result.filePath
   })
 }

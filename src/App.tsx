@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import {
-  CalendarDays, Check, ChevronDown, ChevronRight, CircleAlert,
-  ClipboardCheck, CloudUpload, FileText, Flag, Home, LayoutDashboard,
+  Check, ChevronDown, ChevronRight, CircleAlert,
+  ClipboardCheck, CloudUpload, Download, FileText, Flag, Home, LayoutDashboard,
   Menu, MessageSquareText, MoreHorizontal, Pencil, Plus, Search,
   ShieldCheck, Sparkles, Target, Trash2, TrendingUp, Upload, Users, X,
 } from 'lucide-react'
@@ -14,6 +14,7 @@ import './App.css'
 import { talentData } from './dataLayer'
 import { exportTalentWorkbook } from './exportWorkbook'
 import { importTalentWorkbook } from './workbook'
+import type { ActionInput, ActionItem } from './electron'
 import type { FeedbackEntry, Person, Profile } from './workbook'
 
 const people: Person[] = [
@@ -24,7 +25,24 @@ const people: Person[] = [
   { id: 5, name: 'Taylor Brooks', initials: 'TB', role: 'Product Marketing Manager', level: 'Level 63', tenureMonths: 30, lastRewardPercent: 100, discipline: 'Marketing', status: 'On track', goals: '4 of 4', actions: 1, updated: 'Aug 15', accent: '#9b5e91' },
 ]
 
-const dimensions = ['NPS', 'Clarity', 'Strategy', 'Quality', 'Help Other', 'Build on Other', 'Delivery']
+const dimensions = ['NPF', 'Clarity', 'Strategy', 'Quality', 'Help Other', 'Build on Other', 'Delivery']
+const pmExpectationsByLevel: Record<number, string> = {
+  61: 'Works independently on small-to-medium feature work defined by others. Seeks guidance from more experienced partners, asks the right questions, and prioritizes tasks with support during discovery.',
+  62: 'Works independently and proactively on medium-to-large features with little direction. Is highly proficient in some areas, guides others, collaborates efficiently across teams, and can lead a 12-month roadmap for a feature or scope.',
+  63: 'Independently leads complex, ambiguous efforts with significant impact and in-team integrations. Influences at M1 level, builds a product-domain vision beyond 12 months, shows early strategic thinking, and supports others through reviews, advice, and mentoring.',
+  64: 'Drives a product pillar or area across teams with mid-term influence. Leads major scenarios and features that make a notable business contribution, turns ambiguous cross-pillar requirements into a clear plan, and influences at M2 level.',
+  65: 'Creates longer-term impact across groups and disciplines, often through horizontal initiatives. Builds relationships across Microsoft and with third parties, brings Horizon 2 strategic thinking, provides thought leadership and clarity, and mentors senior PMs.',
+  66: 'Drives strategic vision across M3 areas and creates practices, approaches, and tools that help the organization execute. Influences VP and CVP leaders with a two-to-three-year horizon, delivers strategic business impact across disciplines, builds healthy partnerships, and shapes team culture.',
+  67: 'Operates at partner level, driving strategic vision across disciplines and divisions with impact at MSEC or industry level. Partners with senior leaders to set and execute strategy, shapes key stakeholder decisions, provides expert counsel, and acts as an agent of cultural change.',
+}
+
+function expectationForLevel(level: number, discipline: string) {
+  if (discipline !== 'Product Management') {
+    return `The PMs By Level source does not define ${discipline} expectations for this level.`
+  }
+  return pmExpectationsByLevel[level] ?? 'No Product Management expectation is available for this level in the PMs By Level source.'
+}
+
 type EvidenceInput = {
   category: string
   classification: 'positive' | 'improve' | 'promotion'
@@ -40,6 +58,20 @@ const makeAssessment = (scores: number[], evidence: number[]) => dimensions.map(
   evidence: evidence[index],
   label: scores[index] >= 4 ? 'Frequently exceeds' : scores[index] >= 3 ? 'Meets' : 'Partially meets',
 }))
+
+const normalizeProfiles = (storedProfiles: Record<number, Profile>) => Object.fromEntries(
+  Object.entries(storedProfiles).map(([id, profile]) => [id, {
+    ...profile,
+    assessment: profile.assessment.map(item => ({
+      ...item,
+      dimension: item.dimension === 'NPS' ? 'NPF' : item.dimension,
+    })),
+    feedbackEntries: profile.feedbackEntries?.map(entry => ({
+      ...entry,
+      category: entry.category === 'NPS' ? 'NPF' : entry.category,
+    })),
+  }]),
+) as Record<number, Profile>
 
 const profiles: Record<number, Profile> = {
   1: {
@@ -151,7 +183,6 @@ const profiles: Record<number, Profile> = {
 
 const nav = [
   { id: 'overview', label: 'Team overview', icon: LayoutDashboard },
-  { id: 'goals', label: 'Connects & goals', icon: Target },
   { id: 'actions', label: 'Actions', icon: ClipboardCheck },
   { id: 'import', label: 'Data ingestion', icon: CloudUpload },
 ]
@@ -162,19 +193,28 @@ function Avatar({ person, large = false }: { person: Person; large?: boolean }) 
   </div>
 }
 
-function Status({ value }: { value: Person['status'] }) {
-  const icon = value === 'On track' ? <Check size={13} /> : <CircleAlert size={13} />
-  return <span className={`status ${value.toLowerCase().replaceAll(' ', '-')}`}>{icon}{value}</span>
-}
-
 function goalCompletion(value: string) {
   const [complete, total] = value.split(' of ').map(Number)
   return total > 0 ? Math.round(complete / total * 100) : 0
 }
 
+const formatActionDate = (value: string) => {
+  const parsed = new Date(`${value.slice(0, 10)}T00:00:00`)
+  return Number.isNaN(parsed.getTime())
+    ? value
+    : parsed.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
+const actionStatusLabels: Record<ActionItem['status'], string> = {
+  open: 'Open',
+  in_progress: 'In progress',
+  completed: 'Completed',
+}
+
 function App() {
   const [team, setTeam] = useState<Person[]>(people)
   const [profileData, setProfileData] = useState<Record<number, Profile>>(profiles)
+  const [actionItems, setActionItems] = useState<ActionItem[]>([])
   const [active, setActive] = useState('overview')
   const [selected, setSelected] = useState<Person | null>(people[0])
   const [query, setQuery] = useState('')
@@ -194,12 +234,16 @@ function App() {
         const stored = await talentData.load()
         if (!mounted) return
         if (stored) {
+          const normalizedProfiles = normalizeProfiles(stored.profiles)
           setTeam(stored.people)
-          setProfileData(stored.profiles)
+          setProfileData(normalizedProfiles)
           setSelected(stored.people[0] ?? null)
+          await talentData.save({ people: stored.people, profiles: normalizedProfiles })
         } else {
           await talentData.save({ people, profiles })
         }
+        const storedActions = await talentData.listActions()
+        if (mounted) setActionItems(storedActions)
       } catch (error) {
         if (!mounted) return
         setToast(error instanceof Error ? error.message : 'SQLite data could not be loaded.')
@@ -236,8 +280,10 @@ function App() {
     try {
       const imported = await importTalentWorkbook(workbookFile, photoFiles)
       await talentData.save({ people: imported.people, profiles: imported.profiles })
+      const importedActions = await talentData.replaceActionsFromSnapshot(imported)
       setTeam(imported.people)
       setProfileData(imported.profiles)
+      setActionItems(importedActions)
       setSelected(null)
       setActive('overview')
       setImportOpen(false)
@@ -258,7 +304,7 @@ function App() {
 
   const exportWorkbook = async () => {
     try {
-      await exportTalentWorkbook(team, profileData)
+      await exportTalentWorkbook(team, profileData, actionItems)
       notify('Excel export created')
     } catch (error) {
       notify(error instanceof Error ? error.message : 'The Excel export could not be created.')
@@ -367,6 +413,18 @@ function App() {
     notify('Feedback updated in SQLite')
   }
 
+  const saveAction = async (action: ActionInput) => {
+    const saved = await talentData.saveAction(action)
+    setActionItems(current => {
+      const exists = current.some(item => item.id === saved.id)
+      return exists
+        ? current.map(item => item.id === saved.id ? saved : item)
+        : [...current, saved]
+    })
+  }
+
+  const openActionCount = actionItems.filter(item => item.status !== 'completed').length
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -385,7 +443,7 @@ function App() {
           {nav.map(item => <button key={item.id} className={active === item.id ? 'active' : ''} onClick={() => {
             setActive(item.id); setSelected(null); setMobileNav(false)
             if (item.id === 'import') setImportOpen(true)
-          }}><item.icon size={18} />{item.label}{item.id === 'actions' && <b>7</b>}</button>)}
+          }}><item.icon size={18} />{item.label}{item.id === 'actions' && <b>{openActionCount}</b>}</button>)}
         </div>
         <div className="nav-group team-nav">
           <p>MY TEAM <span>{team.length}</span></p>
@@ -397,19 +455,16 @@ function App() {
         <div className="sidebar-bottom">
           <button className="backup-data" onClick={exportWorkbook}><Upload size={17} /><span>Export to Excel<small>Migration copy</small></span></button>
           <button className="backup-data" onClick={backupDatabase}><FileText size={17} /><span>Back up data<small>Copy SQLite database</small></span></button>
-          <div className="cycle"><CalendarDays size={18} /><div><span>Connect cycle</span><strong>FY27 H1</strong></div><small>42 days left</small></div>
         </div>
       </aside>
 
       <main>
         {active === 'person' && selected ? (
-          <EmployeeDetail person={selected} profile={profileData[selected.id]} openEvidence={() => setEvidenceOpen(true)} openCategory={setCategoryOpen} deleteFeedback={entryIds => deleteFeedback(selected.id, entryIds)} />
-        ) : active === 'goals' ? (
-          <GoalsPage people={team} selectPerson={(p) => { setSelected(p); setActive('person') }} />
+          <EmployeeDetail person={selected} profile={profileData[selected.id]} openEvidence={() => setEvidenceOpen(true)} openCategory={setCategoryOpen} deleteFeedback={entryIds => deleteFeedback(selected.id, entryIds)} notify={notify} />
         ) : active === 'actions' ? (
-          <ActionsPage notify={notify} />
+          <ActionsPage people={team} actions={actionItems} onSave={saveAction} notify={notify} />
         ) : (
-          <Overview filtered={filtered} teamCount={team.length} query={query} setQuery={setQuery} selectPerson={(p) => { setSelected(p); setActive('person') }} openImport={() => setImportOpen(true)} />
+          <Overview filtered={filtered} teamCount={team.length} actions={actionItems} query={query} setQuery={setQuery} selectPerson={(p) => { setSelected(p); setActive('person') }} openImport={() => setImportOpen(true)} />
         )}
       </main>
 
@@ -465,9 +520,10 @@ function App() {
   )
 }
 
-function Overview({ filtered, teamCount, query, setQuery, selectPerson, openImport }: {
-  filtered: Person[]; teamCount: number; query: string; setQuery: (s: string) => void; selectPerson: (p: Person) => void; openImport: () => void
+function Overview({ filtered, teamCount, actions, query, setQuery, selectPerson, openImport }: {
+  filtered: Person[]; teamCount: number; actions: ActionItem[]; query: string; setQuery: (s: string) => void; selectPerson: (p: Person) => void; openImport: () => void
 }) {
+  const openActions = actions.filter(item => item.status !== 'completed')
   return <div className="page">
     <div className="page-heading">
       <div><p className="eyebrow">WEDNESDAY, AUGUST 19</p><h1>Good morning, Oz</h1><p>Here is where your team needs attention this week.</p></div>
@@ -475,14 +531,12 @@ function Overview({ filtered, teamCount, query, setQuery, selectPerson, openImpo
     </div>
     <section className="metrics">
       <article><div className="metric-icon purple"><Users /></div><div><span>Team members</span><strong>{teamCount}</strong><small>Loaded from workbook</small></div></article>
-      <article><div className="metric-icon amber"><MessageSquareText /></div><div><span>Connects to update</span><strong>2</strong><small className="warning">Due within 14 days</small></div></article>
       <article><div className="metric-icon blue"><Target /></div><div><span>Goals needing review</span><strong>3</strong><small>1 overdue</small></div></article>
-      <article><div className="metric-icon green"><Flag /></div><div><span>Open commitments</span><strong>7</strong><small>2 due this week</small></div></article>
+      <article><div className="metric-icon green"><Flag /></div><div><span>Open commitments</span><strong>{openActions.length}</strong><small>Tracked in Actions</small></div></article>
     </section>
     <section className="panel attention">
       <div className="section-title"><div><span className="pulse" />Needs your attention</div><button>View all <ChevronRight size={15} /></button></div>
       <div className="attention-grid">
-        <div className="attention-item"><div className="date-block"><b>AUG</b><strong>22</strong></div><div><h3>Connect preparation due</h3><p>Jamie Chen · Add impact evidence before conversation</p></div><button onClick={() => selectPerson(people[1])}>Review</button></div>
         <div className="attention-item"><div className="alert-icon"><CircleAlert /></div><div><h3>Goal has not progressed</h3><p>Sam Rivera · “Improve service reliability” · 26 days</p></div><button onClick={() => selectPerson(people[3])}>Open goal</button></div>
       </div>
     </section>
@@ -493,13 +547,12 @@ function Overview({ filtered, teamCount, query, setQuery, selectPerson, openImpo
       </div>
       <div className="table-wrap">
         <table>
-          <thead><tr><th>Employee</th><th>Level</th><th>Connect status</th><th>Goal progress</th><th>Open actions</th><th>Last updated</th><th /></tr></thead>
+          <thead><tr><th>Employee</th><th>Level</th><th>Goal progress</th><th>Open actions</th><th>Last updated</th><th /></tr></thead>
           <tbody>{filtered.map(person => <tr key={person.id} onClick={() => selectPerson(person)}>
             <td><div className="person-cell"><Avatar person={person} /><div><strong>{person.name}</strong><span>{person.role}</span></div></div></td>
             <td><span className="level">{person.level.replace('Level ', 'L')}</span></td>
-            <td><Status value={person.status} /></td>
             <td><div className="progress-cell"><span>{person.goals}</span><i><b style={{ width: `${goalCompletion(person.goals)}%` }} /></i></div></td>
-            <td>{person.actions || <span className="muted">—</span>}</td><td>{person.updated}</td><td><MoreHorizontal size={17} /></td>
+            <td>{openActions.filter(item => item.employeeId === person.id).length || <span className="muted">—</span>}</td><td>{person.updated}</td><td><MoreHorizontal size={17} /></td>
           </tr>)}</tbody>
         </table>
       </div>
@@ -508,15 +561,43 @@ function Overview({ filtered, teamCount, query, setQuery, selectPerson, openImpo
   </div>
 }
 
-function EmployeeDetail({ person, profile, openEvidence, openCategory, deleteFeedback }: {
+function EmployeeDetail({ person, profile, openEvidence, openCategory, deleteFeedback, notify }: {
   person: Person
   profile: Profile
   openEvidence: () => void
   openCategory: (category: string) => void
   deleteFeedback: (entryIds: string[]) => Promise<void>
+  notify: (message: string) => void
 }) {
   const evidenceTotal = profile.assessment.reduce((sum, item) => sum + item.evidence, 0)
   const sufficientDimensions = profile.assessment.filter(item => item.evidence >= 3).length
+  const currentLevel = Number(person.level.match(/\d+/)?.[0])
+  const nextLevel = currentLevel + 1
+  const currentLevelExpectation = expectationForLevel(currentLevel, person.discipline)
+  const nextLevelExpectation = expectationForLevel(nextLevel, person.discipline)
+  const [exportingPdf, setExportingPdf] = useState(false)
+  const downloadPdf = async () => {
+    const collapsedDetails = Array.from(
+      document.querySelectorAll<HTMLDetailsElement>('.employee-page .expectations details:not([open])'),
+    )
+    try {
+      setExportingPdf(true)
+      collapsedDetails.forEach(detail => {
+        detail.open = true
+      })
+      await document.fonts.ready
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+      const savedPath = await talentData.exportEmployeePdf(person.name)
+      if (savedPath) notify('Offline PDF snapshot saved')
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'The PDF snapshot could not be created.')
+    } finally {
+      collapsedDetails.forEach(detail => {
+        detail.open = false
+      })
+      setExportingPdf(false)
+    }
+  }
   const downloadProfile = () => {
     const bullets = (items: string[]) => items.map(item => `- ${item}`).join('\n')
     const assessmentRows = profile.assessment
@@ -530,7 +611,6 @@ function EmployeeDetail({ person, profile, openEvidence, openCategory, deleteFee
       `- **Level:** ${person.level}`,
       `- **Tenure:** ${person.tenureMonths} months`,
       `- **Last Reward:** ${person.lastRewardPercent}%`,
-      `- **Connect status:** ${person.status}`,
       `- **Last updated:** ${person.updated}, 2026`,
       '',
       '## Category evaluation',
@@ -555,9 +635,11 @@ function EmployeeDetail({ person, profile, openEvidence, openCategory, deleteFee
       '',
       '## Current role expectations',
       '',
-      '- **Scope & outcomes:** Leads complex product areas with measurable customer and business impact.',
-      '- **Influence & leadership:** Aligns stakeholders across functions and creates leverage beyond immediate work.',
-      '- **Craft & execution:** Delivers high-quality outcomes through clear strategy, learning, and adaptation.',
+      `**${person.level}:** ${currentLevelExpectation}`,
+      '',
+      '## Next-level role expectations',
+      '',
+      `**Level ${nextLevel}:** ${nextLevelExpectation}`,
       '',
     ].join('\n')
     const url = URL.createObjectURL(new Blob([markdown], { type: 'text/markdown;charset=utf-8' }))
@@ -575,7 +657,7 @@ function EmployeeDetail({ person, profile, openEvidence, openCategory, deleteFee
     <section className="employee-header">
       <Avatar person={person} large />
       <div className="employee-name"><div><h1>{person.name}</h1><span className="level">{person.level.replace('Level ', 'L')}</span><span className="employee-fact"><b>Tenure</b>{person.tenureMonths} months</span><span className="employee-fact reward"><b>Last Reward</b>{person.lastRewardPercent}%</span></div><p>{person.role} · {person.discipline}</p><small>Last updated {person.updated}, 2026</small></div>
-      <div className="employee-actions"><span className="confidential"><ShieldCheck size={14} /> Manager confidential</span><button className="primary" onClick={openEvidence}><Plus size={17} /> Add evidence</button></div>
+      <div className="employee-actions"><span className="confidential"><ShieldCheck size={14} /> Manager confidential</span><button className="secondary pdf-download" type="button" disabled={exportingPdf} onClick={() => void downloadPdf()}><Download size={16} /> {exportingPdf ? 'Creating PDF…' : 'Download PDF'}</button><button className="primary" onClick={openEvidence}><Plus size={17} /> Add evidence</button></div>
     </section>
     <section className="panel assessment-panel">
       <div className="section-title assessment-title">
@@ -601,12 +683,17 @@ function EmployeeDetail({ person, profile, openEvidence, openCategory, deleteFee
         <div className="expectations">
           <div className="expectation-head"><div><span>CURRENT ROLE EXPECTATIONS</span><h3>{person.role} · {person.level.replace('Level ', 'L')}</h3></div></div>
           <div className="coverage"><div><span>Evidence coverage</span><strong>{evidenceTotal} items</strong></div><i><b style={{ width: `${sufficientDimensions / profile.assessment.length * 100}%` }} /></i><small>Sufficient evidence in {sufficientDimensions} of {profile.assessment.length} dimensions</small></div>
-          {[
-            ['Scope & outcomes', 'Leads complex product areas with measurable customer and business impact.'],
-            ['Influence & leadership', 'Aligns stakeholders across functions and creates leverage beyond immediate work.'],
-            ['Craft & execution', 'Delivers high-quality outcomes through clear strategy, learning, and adaptation.'],
-          ].map(([title, text], i) => <details key={title} open={i === 0}><summary>{title}<ChevronDown size={16} /></summary><p>{text}</p></details>)}
-          <button className="role-link">Open Role Library reference <ChevronRight size={14} /></button>
+          <div className="level-expectation-grid">
+            <article className="level-expectation-card current">
+              <div><span>Current level</span><strong>L{currentLevel}</strong></div>
+              <p>{currentLevelExpectation}</p>
+            </article>
+            <article className="level-expectation-card next">
+              <div><span>Next level</span><strong>L{nextLevel}</strong></div>
+              <p>{nextLevelExpectation}</p>
+            </article>
+          </div>
+          <small className="expectation-source">Source: PMs By Level · Product Management only</small>
         </div>
       </div>
       <div className="assessment-table">
@@ -687,18 +774,145 @@ function SummaryCard({ title, icon, tone, classification, items, entries, badge,
   </article>
 }
 
-function GoalsPage({ people, selectPerson }: { people: Person[]; selectPerson: (p: Person) => void }) {
-  return <div className="page"><div className="page-heading"><div><p className="eyebrow">FY27 H1</p><h1>Connects & goals</h1><p>Track evolving priorities, outcomes, and conversation history.</p></div><button className="primary"><Plus size={17} /> New goal</button></div>
-    <div className="tabs"><button className="active">Goals</button><button>Connect conversations</button></div>
-    <section className="goal-grid">{people.map((p, i) => <article className="panel goal-card" key={p.id} onClick={() => selectPerson(p)}><div className="goal-person"><Avatar person={p} /><div><strong>{p.name}</strong><span>{p.level}</span></div><Status value={p.status} /></div><h3>{['Accelerate secure customer onboarding', 'Improve platform reliability', 'Simplify core design patterns', 'Build engineering fundamentals', 'Strengthen launch execution'][i] ?? 'Employee goal portfolio'}</h3><p>Aligned to customer and business outcomes · Updated {p.updated}</p><div className="goal-bottom"><span>{p.goals} milestones</span><i><b style={{width: `${goalCompletion(p.goals)}%`}} /></i><strong>{goalCompletion(p.goals)}%</strong></div></article>)}</section>
+function ActionsPage({ people, actions, onSave, notify }: {
+  people: Person[]
+  actions: ActionItem[]
+  onSave: (action: ActionInput) => Promise<void>
+  notify: (message: string) => void
+}) {
+  const [selectedEmployees, setSelectedEmployees] = useState<number[]>([])
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [editingAction, setEditingAction] = useState<ActionItem | null>(null)
+  const visibleActions = useMemo(() => actions
+    .filter(action => !selectedEmployees.length || selectedEmployees.includes(action.employeeId))
+    .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.enteredAt.localeCompare(b.enteredAt)), [actions, selectedEmployees])
+  const peopleById = useMemo(() =>
+    new Map(people.map(person => [person.id, person])), [people])
+  const filterLabel = selectedEmployees.length === 0
+    ? 'All employees'
+    : selectedEmployees.length === 1
+      ? peopleById.get(selectedEmployees[0])?.name ?? '1 employee'
+      : `${selectedEmployees.length} employees`
+
+  const toggleEmployee = (employeeId: number) => {
+    setSelectedEmployees(current => current.includes(employeeId)
+      ? current.filter(id => id !== employeeId)
+      : [...current, employeeId])
+  }
+
+  const openNewAction = () => {
+    setEditingAction(null)
+    setDrawerOpen(true)
+  }
+
+  const openEditAction = (action: ActionItem) => {
+    setEditingAction(action)
+    setDrawerOpen(true)
+  }
+
+  const save = async (action: ActionInput) => {
+    await onSave(action)
+    notify(action.id ? 'Action updated in SQLite' : 'Action added to SQLite')
+    setDrawerOpen(false)
+    setEditingAction(null)
+  }
+
+  return <div className="page">
+    <div className="page-heading"><div><p className="eyebrow">FOLLOW-THROUGH</p><h1>Actions & commitments</h1><p>Keep employee actions and manager promises visible in one place.</p></div><button className="primary" onClick={openNewAction}><Plus size={17} /> Add action</button></div>
+    <section className="panel actions-list">
+      <div className="section-title action-list-head">
+        <div>Action list <span className="count">{visibleActions.length} {visibleActions.length === 1 ? 'item' : 'items'}</span></div>
+        <details className="action-filter">
+          <summary className="secondary">{filterLabel}<ChevronDown size={14} /></summary>
+          <div className="action-filter-menu">
+            <button type="button" className={!selectedEmployees.length ? 'active' : ''} onClick={() => setSelectedEmployees([])}>
+              <span className="filter-check">{!selectedEmployees.length && <Check size={12} />}</span>All employees
+            </button>
+            {people.map(person => <label key={person.id}>
+              <input type="checkbox" checked={selectedEmployees.includes(person.id)} onChange={() => toggleEmployee(person.id)} />
+              <span className="filter-check">{selectedEmployees.includes(person.id) && <Check size={12} />}</span><Avatar person={person} /><span>{person.name}<small>{person.level}</small></span>
+            </label>)}
+          </div>
+        </details>
+      </div>
+      <div className="table-wrap">
+        <table className="action-table">
+          <thead><tr><th>Due date</th><th>Description</th><th>Employee</th><th>Entered by</th><th>Entered date</th><th>Status</th><th /></tr></thead>
+          <tbody>
+            {visibleActions.map(action => {
+              const person = peopleById.get(action.employeeId)
+              return <tr key={action.id} onClick={() => openEditAction(action)}>
+                <td><strong className="action-due">{formatActionDate(action.dueDate)}</strong></td>
+                <td className="action-description">{action.description}</td>
+                <td>{person ? <div className="action-person"><Avatar person={person} /><span>{person.name}</span></div> : 'Unknown employee'}</td>
+                <td>{action.enteredBy === 'manager' ? 'Manager' : 'Employee'}</td>
+                <td>{formatActionDate(action.enteredAt)}</td>
+                <td><span className={`action-status ${action.status}`}>{actionStatusLabels[action.status]}</span></td>
+                <td><button className="edit-action" type="button" onClick={event => { event.stopPropagation(); openEditAction(action) }} aria-label={`Edit ${action.description}`}><Pencil size={14} /></button></td>
+              </tr>
+            })}
+          </tbody>
+        </table>
+        {!visibleActions.length && <div className="empty-actions">No actions match the selected employees.</div>}
+      </div>
+    </section>
+    {drawerOpen && <ActionDrawer
+      key={editingAction?.id ?? 'new-action'}
+      people={people}
+      action={editingAction}
+      close={() => { setDrawerOpen(false); setEditingAction(null) }}
+      onSave={save}
+    />}
   </div>
 }
 
-function ActionsPage({ notify }: { notify: (s: string) => void }) {
-  return <div className="page"><div className="page-heading"><div><p className="eyebrow">FOLLOW-THROUGH</p><h1>Actions & commitments</h1><p>Keep employee actions and manager promises visible in one place.</p></div><button className="primary" onClick={() => notify('Action created')}><Plus size={17} /> Add action</button></div>
-    <section className="panel actions-list"><div className="section-title"><div>Open items <span className="count">7 items</span></div><button className="secondary">All owners <ChevronDown size={14} /></button></div>
-      {['Create leadership opportunity for Alex', 'Review Jamie’s reliability evidence', 'Schedule coaching session with Sam', 'Request design partner feedback for Priya', 'Close Taylor’s launch retrospective'].map((x, i) => <div className="action-row large" key={x}><button className="check-circle" onClick={() => notify(`Completed: ${x}`)} /><div><strong>{x}</strong><span>{i % 2 ? 'Employee action' : 'Manager commitment'} · Due Aug {22 + i * 3}</span></div><em>{i < 2 ? 'Due soon' : 'In progress'}</em><MoreHorizontal /></div>)}
-    </section>
+function ActionDrawer({ people, action, close, onSave }: {
+  people: Person[]
+  action: ActionItem | null
+  close: () => void
+  onSave: (action: ActionInput) => Promise<void>
+}) {
+  const defaultDueDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const data = new FormData(event.currentTarget)
+    setSaving(true)
+    setError('')
+    try {
+      await onSave({
+        id: action?.id,
+        employeeId: Number(data.get('employeeId')),
+        description: String(data.get('description')).trim(),
+        dueDate: String(data.get('dueDate')),
+        status: String(data.get('status')) as ActionItem['status'],
+        enteredBy: String(data.get('enteredBy')) as ActionItem['enteredBy'],
+      })
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'The action could not be saved.')
+      setSaving(false)
+    }
+  }
+
+  return <div className="drawer-backdrop" onMouseDown={close}>
+    <aside className="drawer action-drawer" onMouseDown={event => event.stopPropagation()}>
+      <div className="modal-head"><div><span className="modal-icon"><ClipboardCheck /></span><div><h2>{action ? 'Edit action' : 'Add action'}</h2><p>{action ? 'Update the action details and ownership.' : 'Create a follow-through item for a team member.'}</p></div></div><button className="icon-button" onClick={close}><X /></button></div>
+      <form onSubmit={event => void submit(event)}>
+        <label>Employee<select name="employeeId" defaultValue={action?.employeeId ?? people[0]?.id} required>{people.map(person => <option key={person.id} value={person.id}>{person.name} · {person.level}</option>)}</select></label>
+        <label>Action description<textarea name="description" defaultValue={action?.description ?? ''} placeholder="Describe the action or commitment…" required /></label>
+        <div className="form-row">
+          <label>Due date<input name="dueDate" type="date" defaultValue={action?.dueDate ?? defaultDueDate} required /></label>
+          <label>Status<select name="status" defaultValue={action?.status ?? 'open'}><option value="open">Open</option><option value="in_progress">In progress</option><option value="completed">Completed</option></select></label>
+        </div>
+        <label>Entered by<select name="enteredBy" defaultValue={action?.enteredBy ?? 'manager'}><option value="manager">Manager</option><option value="employee">Employee</option></select></label>
+        <label>Entered date<input value={action ? formatActionDate(action.enteredAt) : 'Set automatically when saved'} disabled /></label>
+        {error && <div className="drawer-error"><CircleAlert size={15} />{error}</div>}
+        <div className="sensitivity-hint"><ShieldCheck /><span><b>Manager workspace.</b> This action is linked to the selected employee and stored in the local SQLite database.</span></div>
+        <div className="modal-actions"><button type="button" className="secondary" onClick={close}>Cancel</button><button className="primary" disabled={saving}>{saving ? 'Saving…' : action ? 'Save changes' : 'Add action'}</button></div>
+      </form>
+    </aside>
   </div>
 }
 

@@ -42,7 +42,7 @@ type RecordRow = Record<string, Cell>
 
 const requiredSheets = ['Employees', 'Assessments', 'Evidence', 'Goals', 'Actions']
 const dimensions = [
-  ['NPS', 'score_nps', 'nps'],
+  ['NPF', 'score_npf', 'npf'],
   ['Clarity', 'score_clarity', 'clarity'],
   ['Strategy', 'score_strategy', 'strategy'],
   ['Quality', 'score_quality', 'quality'],
@@ -50,6 +50,12 @@ const dimensions = [
   ['Build on Other', 'score_build_on_other', 'build on other'],
   ['Delivery', 'score_delivery', 'delivery'],
 ] as const
+const legacyScoreFields: Partial<Record<(typeof dimensions)[number][1], string>> = {
+  score_npf: 'score_nps',
+}
+const legacyFactors: Record<string, string> = {
+  nps: 'npf',
+}
 const accents = ['#7867d9', '#268f83', '#bd6a37', '#5072ad', '#9b5e91', '#487f9e', '#a66b55']
 
 const text = (value: Cell | undefined) => value == null ? '' : value instanceof Date
@@ -191,7 +197,7 @@ export async function importTalentWorkbook(file: File, photoFiles: File[]) {
         })
         return entries
       }
-      const factor = text(row.factor).toLowerCase()
+      const factor = legacyFactors[text(row.factor).toLowerCase()] ?? text(row.factor).toLowerCase()
       const dimension = dimensions.find(([, , sourceFactor]) => sourceFactor === factor)?.[0]
       const evidenceScore = number(row.score, Number.NaN)
       if (!dimension || !Number.isFinite(evidenceScore) || evidenceScore < 0 || evidenceScore > 5) return entries
@@ -208,8 +214,11 @@ export async function importTalentWorkbook(file: File, photoFiles: File[]) {
 
     profiles[id] = {
       assessment: dimensions.map(([label, scoreField, factor]) => {
-        const score = validScore(assessment[scoreField], scoreField, employeeId)
-        const evidenceCount = evidenceRows.filter(row => text(row.factor).toLowerCase() === factor).length
+        const legacyScoreField = legacyScoreFields[scoreField]
+        const scoreValue = assessment[scoreField] ?? (legacyScoreField ? assessment[legacyScoreField] : undefined)
+        const score = validScore(scoreValue, scoreField, employeeId)
+        const evidenceCount = evidenceRows.filter(row =>
+          (legacyFactors[text(row.factor).toLowerCase()] ?? text(row.factor).toLowerCase()) === factor).length
         return {
           dimension: label,
           current: score,
