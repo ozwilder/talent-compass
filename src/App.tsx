@@ -14,7 +14,7 @@ import './App.css'
 import { talentData } from './dataLayer'
 import { exportTalentWorkbook } from './exportWorkbook'
 import { importTalentWorkbook } from './workbook'
-import type { ActionInput, ActionItem } from './electron'
+import type { ActionInput, ActionItem, WorkIqEmployee } from './electron'
 import type { FeedbackEntry, Person, Profile } from './workbook'
 
 const people: Person[] = [
@@ -26,6 +26,7 @@ const people: Person[] = [
 ]
 
 const dimensions = ['NPF', 'Clarity', 'Strategy', 'Quality', 'Help Other', 'Build on Other', 'Delivery']
+const employeeAccents = ['#7867d9', '#268f83', '#bd6a37', '#5072ad', '#9b5e91', '#487f9e', '#a66b55']
 const pmExpectationsByLevel: Record<number, string> = {
   61: 'Works independently on small-to-medium feature work defined by others. Seeks guidance from more experienced partners, asks the right questions, and prioritizes tasks with support during discovery.',
   62: 'Works independently and proactively on medium-to-large features with little direction. Is highly proficient in some areas, guides others, collaborates efficiently across teams, and can lead a 12-month roadmap for a feature or scope.',
@@ -72,6 +73,23 @@ const normalizeProfiles = (storedProfiles: Record<number, Profile>) => Object.fr
     })),
   }]),
 ) as Record<number, Profile>
+
+const emptyProfile = (): Profile => ({
+  assessment: dimensions.map(dimension => ({
+    dimension,
+    current: 0,
+    next: 0,
+    evidence: 0,
+    label: 'Not assessed',
+  })),
+  positive: ['No positive-impact evidence added yet.'],
+  improve: ['No improvement evidence added yet.'],
+  promotion: ['No promotion-case evidence added yet.'],
+  feedbackEntries: [],
+  readiness: 'Not assessed',
+  employeeActions: [],
+  managerCommitments: [],
+})
 
 const profiles: Record<number, Profile> = {
   1: {
@@ -198,6 +216,11 @@ function goalCompletion(value: string) {
   return total > 0 ? Math.round(complete / total * 100) : 0
 }
 
+function goalsNeedReview(value: string) {
+  const [complete, total] = value.split(' of ').map(Number)
+  return total > 0 && complete < total
+}
+
 const formatActionDate = (value: string) => {
   const parsed = new Date(`${value.slice(0, 10)}T00:00:00`)
   return Number.isNaN(parsed.getTime())
@@ -211,12 +234,24 @@ const actionStatusLabels: Record<ActionItem['status'], string> = {
   completed: 'Completed',
 }
 
+const employeeNameKey = (value: string) => value.trim().toLowerCase().replace(/\s+/g, ' ')
+
+const normalizeWorkIqLevel = (value: string) => {
+  const level = value.match(/\d{2}/)?.[0]
+  return level ? `Level ${level}` : value
+}
+
+const formatLevel = (value: string) => {
+  const level = value.match(/\d{2}/)?.[0]
+  return level ? `L${level}` : 'Not available'
+}
+
 function App() {
   const [team, setTeam] = useState<Person[]>(people)
   const [profileData, setProfileData] = useState<Record<number, Profile>>(profiles)
   const [actionItems, setActionItems] = useState<ActionItem[]>([])
   const [active, setActive] = useState('overview')
-  const [selected, setSelected] = useState<Person | null>(people[0])
+  const [selected, setSelected] = useState<Person | null>(null)
   const [query, setQuery] = useState('')
   const [importOpen, setImportOpen] = useState(false)
   const [evidenceOpen, setEvidenceOpen] = useState(false)
@@ -240,7 +275,11 @@ function App() {
           setSelected(stored.people[0] ?? null)
           await talentData.save({ people: stored.people, profiles: normalizedProfiles })
         } else {
-          await talentData.save({ people, profiles })
+          await talentData.save({ people: [], profiles: {} })
+          if (!mounted) return
+          setTeam([])
+          setProfileData({})
+          setSelected(null)
         }
         const storedActions = await talentData.listActions()
         if (mounted) setActionItems(storedActions)
@@ -291,6 +330,66 @@ function App() {
     } catch (error) {
       notify(error instanceof Error ? error.message : 'The workbook could not be imported.')
     }
+  }
+
+  const applyWorkIqEmployees = async (employees: WorkIqEmployee[]) => {
+    if (!team.length) {
+      if (!employees.length) throw new Error('WorkIQ returned no employees to create.')
+      const today = new Date().toLocaleDateString('en-US', { month: 'short', day: '2-digit' })
+      const nextTeam = employees.map((employee, index): Person => {
+        const name = `${employee.firstName} ${employee.lastName}`
+        return {
+          id: index + 1,
+          name,
+          initials: `${employee.firstName[0]}${employee.lastName[0]}`.toUpperCase(),
+          role: 'Role not available',
+          level: employee.level ? normalizeWorkIqLevel(employee.level) : 'Level not available',
+          tenureMonths: employee.tenureAtLevelMonths,
+          lastRewardPercent: null,
+          discipline: 'Discipline not available',
+          status: 'Not available',
+          goals: '0 of 0',
+          actions: 0,
+          updated: today,
+          accent: employeeAccents[index % employeeAccents.length],
+        }
+      })
+      const nextProfiles = Object.fromEntries(nextTeam.map(person => [person.id, emptyProfile()]))
+      const snapshot = { people: nextTeam, profiles: nextProfiles }
+      await talentData.save(snapshot)
+      const nextActions = await talentData.replaceActionsFromSnapshot(snapshot)
+      setTeam(nextTeam)
+      setProfileData(nextProfiles)
+      setActionItems(nextActions)
+      setSelected(nextTeam[0] ?? null)
+      notify(`Created ${nextTeam.length} ${nextTeam.length === 1 ? 'employee' : 'employees'} from WorkIQ`)
+      return nextTeam.length
+    }
+
+    const retrievedByName = new Map(employees.map(employee => [
+      employeeNameKey(`${employee.firstName} ${employee.lastName}`),
+      employee,
+    ]))
+    let matchedCount = 0
+    const nextTeam = team.map(person => {
+      const retrieved = retrievedByName.get(employeeNameKey(person.name))
+      if (!retrieved || (retrieved.level === null && retrieved.tenureAtLevelMonths === null)) return person
+      matchedCount += 1
+      return {
+        ...person,
+        level: retrieved.level ? normalizeWorkIqLevel(retrieved.level) : person.level,
+        tenureMonths: retrieved.tenureAtLevelMonths ?? person.tenureMonths,
+      }
+    })
+    if (!matchedCount) throw new Error('No matched employee had a level or tenure-at-level value to update.')
+
+    await talentData.save({ people: nextTeam, profiles: profileData })
+    setTeam(nextTeam)
+    setSelected(current => current
+      ? nextTeam.find(person => person.id === current.id) ?? null
+      : null)
+    notify(`Updated ${matchedCount} ${matchedCount === 1 ? 'employee' : 'employees'} from WorkIQ`)
+    return matchedCount
   }
 
   const backupDatabase = async () => {
@@ -448,7 +547,7 @@ function App() {
         <div className="nav-group team-nav">
           <p>MY TEAM <span>{team.length}</span></p>
           {team.slice(0, 4).map(person => <button key={person.id} onClick={() => { setSelected(person); setActive('person'); setMobileNav(false) }} className={selected?.id === person.id && active === 'person' ? 'active' : ''}>
-            <Avatar person={person} /> <span>{person.name}<small>{person.level}</small></span>
+            <Avatar person={person} /> <span>{person.name}<small>{formatLevel(person.level)}</small></span>
           </button>)}
           <button className="view-all" onClick={() => { setActive('overview'); setSelected(null) }}>View all team members <ChevronRight size={15} /></button>
         </div>
@@ -468,7 +567,16 @@ function App() {
         )}
       </main>
 
-      {importOpen && <ImportModal close={() => setImportOpen(false)} fileName={fileName} photoCount={photoFiles.length} chooseFile={chooseFile} choosePhotos={choosePhotos} importWorkbook={importWorkbook} />}
+      {importOpen && <ImportModal
+        close={() => setImportOpen(false)}
+        people={team}
+        fileName={fileName}
+        photoCount={photoFiles.length}
+        chooseFile={chooseFile}
+        choosePhotos={choosePhotos}
+        importWorkbook={importWorkbook}
+        applyWorkIqEmployees={applyWorkIqEmployees}
+      />}
       {evidenceOpen && selected && <EvidenceDrawer close={() => setEvidenceOpen(false)} onSave={async evidence => {
         try {
           const currentProfile = profileData[selected.id]
@@ -524,6 +632,8 @@ function Overview({ filtered, teamCount, actions, query, setQuery, selectPerson,
   filtered: Person[]; teamCount: number; actions: ActionItem[]; query: string; setQuery: (s: string) => void; selectPerson: (p: Person) => void; openImport: () => void
 }) {
   const openActions = actions.filter(item => item.status !== 'completed')
+  const attentionPerson = filtered.find(person => goalsNeedReview(person.goals))
+  const goalsNeedingReview = filtered.filter(person => goalsNeedReview(person.goals)).length
   return <div className="page">
     <div className="page-heading">
       <div><p className="eyebrow">WEDNESDAY, AUGUST 19</p><h1>Good morning, Oz</h1><p>Here is where your team needs attention this week.</p></div>
@@ -531,15 +641,15 @@ function Overview({ filtered, teamCount, actions, query, setQuery, selectPerson,
     </div>
     <section className="metrics">
       <article><div className="metric-icon purple"><Users /></div><div><span>Team members</span><strong>{teamCount}</strong><small>Loaded from workbook</small></div></article>
-      <article><div className="metric-icon blue"><Target /></div><div><span>Goals needing review</span><strong>3</strong><small>1 overdue</small></div></article>
+      <article><div className="metric-icon blue"><Target /></div><div><span>Goals needing review</span><strong>{goalsNeedingReview}</strong><small>Tracked on profiles</small></div></article>
       <article><div className="metric-icon green"><Flag /></div><div><span>Open commitments</span><strong>{openActions.length}</strong><small>Tracked in Actions</small></div></article>
     </section>
-    <section className="panel attention">
+    {attentionPerson && <section className="panel attention">
       <div className="section-title"><div><span className="pulse" />Needs your attention</div><button>View all <ChevronRight size={15} /></button></div>
       <div className="attention-grid">
-        <div className="attention-item"><div className="alert-icon"><CircleAlert /></div><div><h3>Goal has not progressed</h3><p>Sam Rivera · “Improve service reliability” · 26 days</p></div><button onClick={() => selectPerson(people[3])}>Open goal</button></div>
+        <div className="attention-item"><div className="alert-icon"><CircleAlert /></div><div><h3>Goal needs review</h3><p>{attentionPerson.name} · {attentionPerson.goals} milestones completed</p></div><button onClick={() => selectPerson(attentionPerson)}>Review profile</button></div>
       </div>
-    </section>
+    </section>}
     <section className="panel team-panel">
       <div className="section-title">
         <div>My team <span className="count">{teamCount} people</span></div>
@@ -550,7 +660,7 @@ function Overview({ filtered, teamCount, actions, query, setQuery, selectPerson,
           <thead><tr><th>Employee</th><th>Level</th><th>Goal progress</th><th>Open actions</th><th>Last updated</th><th /></tr></thead>
           <tbody>{filtered.map(person => <tr key={person.id} onClick={() => selectPerson(person)}>
             <td><div className="person-cell"><Avatar person={person} /><div><strong>{person.name}</strong><span>{person.role}</span></div></div></td>
-            <td><span className="level">{person.level.replace('Level ', 'L')}</span></td>
+            <td><span className="level">{formatLevel(person.level)}</span></td>
             <td><div className="progress-cell"><span>{person.goals}</span><i><b style={{ width: `${goalCompletion(person.goals)}%` }} /></i></div></td>
             <td>{openActions.filter(item => item.employeeId === person.id).length || <span className="muted">—</span>}</td><td>{person.updated}</td><td><MoreHorizontal size={17} /></td>
           </tr>)}</tbody>
@@ -571,10 +681,15 @@ function EmployeeDetail({ person, profile, openEvidence, openCategory, deleteFee
 }) {
   const evidenceTotal = profile.assessment.reduce((sum, item) => sum + item.evidence, 0)
   const sufficientDimensions = profile.assessment.filter(item => item.evidence >= 3).length
-  const currentLevel = Number(person.level.match(/\d+/)?.[0])
-  const nextLevel = currentLevel + 1
-  const currentLevelExpectation = expectationForLevel(currentLevel, person.discipline)
-  const nextLevelExpectation = expectationForLevel(nextLevel, person.discipline)
+  const levelMatch = person.level.match(/\d+/)?.[0]
+  const currentLevel = levelMatch ? Number(levelMatch) : null
+  const nextLevel = currentLevel === null ? null : currentLevel + 1
+  const currentLevelExpectation = currentLevel === null
+    ? 'Current-level expectations are unavailable until an employee level and discipline are provided.'
+    : expectationForLevel(currentLevel, person.discipline)
+  const nextLevelExpectation = nextLevel === null
+    ? 'Next-level expectations are unavailable until an employee level and discipline are provided.'
+    : expectationForLevel(nextLevel, person.discipline)
   const [exportingPdf, setExportingPdf] = useState(false)
   const downloadPdf = async () => {
     const collapsedDetails = Array.from(
@@ -609,8 +724,8 @@ function EmployeeDetail({ person, profile, openEvidence, openCategory, deleteFee
       `- **Role:** ${person.role}`,
       `- **Discipline:** ${person.discipline}`,
       `- **Level:** ${person.level}`,
-      `- **Tenure:** ${person.tenureMonths} months`,
-      `- **Last Reward:** ${person.lastRewardPercent}%`,
+      `- **Tenure at level:** ${person.tenureMonths === null ? 'Not available' : `${person.tenureMonths} months`}`,
+      `- **Last Reward:** ${person.lastRewardPercent === null ? 'Not available' : `${person.lastRewardPercent}%`}`,
       `- **Last updated:** ${person.updated}, 2026`,
       '',
       '## Category evaluation',
@@ -639,7 +754,7 @@ function EmployeeDetail({ person, profile, openEvidence, openCategory, deleteFee
       '',
       '## Next-level role expectations',
       '',
-      `**Level ${nextLevel}:** ${nextLevelExpectation}`,
+      `**${nextLevel === null ? 'Next level unavailable' : `Level ${nextLevel}`}:** ${nextLevelExpectation}`,
       '',
     ].join('\n')
     const url = URL.createObjectURL(new Blob([markdown], { type: 'text/markdown;charset=utf-8' }))
@@ -656,7 +771,7 @@ function EmployeeDetail({ person, profile, openEvidence, openCategory, deleteFee
     <div className="breadcrumb"><Home size={14} /> My team <ChevronRight size={13} /> <span>{person.name}</span></div>
     <section className="employee-header">
       <Avatar person={person} large />
-      <div className="employee-name"><div><h1>{person.name}</h1><span className="level">{person.level.replace('Level ', 'L')}</span><span className="employee-fact"><b>Tenure</b>{person.tenureMonths} months</span><span className="employee-fact reward"><b>Last Reward</b>{person.lastRewardPercent}%</span></div><p>{person.role} · {person.discipline}</p><small>Last updated {person.updated}, 2026</small></div>
+      <div className="employee-name"><div><h1>{person.name}</h1><span className="level">{formatLevel(person.level)}</span><span className="employee-fact"><b>Tenure at level</b>{person.tenureMonths === null ? 'Not available' : `${person.tenureMonths} months`}</span><span className="employee-fact reward"><b>Last Reward</b>{person.lastRewardPercent === null ? 'Not available' : `${person.lastRewardPercent}%`}</span></div><p>{person.role} · {person.discipline}</p><small>Last updated {person.updated}, 2026</small></div>
       <div className="employee-actions"><span className="confidential"><ShieldCheck size={14} /> Manager confidential</span><button className="secondary pdf-download" type="button" disabled={exportingPdf} onClick={() => void downloadPdf()}><Download size={16} /> {exportingPdf ? 'Creating PDF…' : 'Download PDF'}</button><button className="primary" onClick={openEvidence}><Plus size={17} /> Add evidence</button></div>
     </section>
     <section className="panel assessment-panel">
@@ -681,15 +796,15 @@ function EmployeeDetail({ person, profile, openEvidence, openCategory, deleteFee
           <div className="scale"><span>1 · Does not yet meet</span><span>3 · Meets</span><span>5 · Sustained next-level</span></div>
         </div>
         <div className="expectations">
-          <div className="expectation-head"><div><span>CURRENT ROLE EXPECTATIONS</span><h3>{person.role} · {person.level.replace('Level ', 'L')}</h3></div></div>
+          <div className="expectation-head"><div><span>CURRENT ROLE EXPECTATIONS</span><h3>{person.role} · {formatLevel(person.level)}</h3></div></div>
           <div className="coverage"><div><span>Evidence coverage</span><strong>{evidenceTotal} items</strong></div><i><b style={{ width: `${sufficientDimensions / profile.assessment.length * 100}%` }} /></i><small>Sufficient evidence in {sufficientDimensions} of {profile.assessment.length} dimensions</small></div>
           <div className="level-expectation-grid">
             <article className="level-expectation-card current">
-              <div><span>Current level</span><strong>L{currentLevel}</strong></div>
+              <div><span>Current level</span><strong>{currentLevel === null ? 'N/A' : `L${currentLevel}`}</strong></div>
               <p>{currentLevelExpectation}</p>
             </article>
             <article className="level-expectation-card next">
-              <div><span>Next level</span><strong>L{nextLevel}</strong></div>
+              <div><span>Next level</span><strong>{nextLevel === null ? 'N/A' : `L${nextLevel}`}</strong></div>
               <p>{nextLevelExpectation}</p>
             </article>
           </div>
@@ -916,23 +1031,92 @@ function ActionDrawer({ people, action, close, onSave }: {
   </div>
 }
 
-function ImportModal({ close, fileName, photoCount, chooseFile, choosePhotos, importWorkbook }: {
+function ImportModal({ close, people, fileName, photoCount, chooseFile, choosePhotos, importWorkbook, applyWorkIqEmployees }: {
   close: () => void
+  people: Person[]
   fileName: string
   photoCount: number
   chooseFile: (e: ChangeEvent<HTMLInputElement>) => void
   choosePhotos: (e: ChangeEvent<HTMLInputElement>) => void
-  importWorkbook: () => void
+  importWorkbook: () => Promise<void>
+  applyWorkIqEmployees: (employees: WorkIqEmployee[]) => Promise<number>
 }) {
+  const [source, setSource] = useState<'excel' | 'workiq'>('excel')
+  const [workIqEmployees, setWorkIqEmployees] = useState<WorkIqEmployee[]>([])
+  const [retrieving, setRetrieving] = useState(false)
+  const [applying, setApplying] = useState(false)
+  const [error, setError] = useState('')
+  const isFirstImport = people.length === 0
+  const peopleByName = useMemo(() =>
+    new Map(people.map(person => [employeeNameKey(person.name), person])), [people])
+  const workIqPreview = workIqEmployees.map(employee => ({
+    employee,
+    match: peopleByName.get(employeeNameKey(`${employee.firstName} ${employee.lastName}`)),
+    hasUpdates: employee.level !== null || employee.tenureAtLevelMonths !== null,
+  }))
+  const nameMatchCount = workIqPreview.filter(item => item.match).length
+  const updateCount = isFirstImport
+    ? workIqEmployees.length
+    : workIqPreview.filter(item => item.match && item.hasUpdates).length
+
+  const retrieve = async () => {
+    setRetrieving(true)
+    setError('')
+    try {
+      const employees = await talentData.retrieveDirectReports()
+      setWorkIqEmployees(employees)
+      if (!employees.length) setError('WorkIQ returned no direct reports.')
+    } catch (retrieveError) {
+      setWorkIqEmployees([])
+      setError(retrieveError instanceof Error ? retrieveError.message : 'Employees could not be retrieved from WorkIQ.')
+    } finally {
+      setRetrieving(false)
+    }
+  }
+
+  const apply = async () => {
+    setApplying(true)
+    setError('')
+    try {
+      await applyWorkIqEmployees(workIqEmployees)
+      close()
+    } catch (applyError) {
+      setError(applyError instanceof Error ? applyError.message : 'WorkIQ employee updates could not be saved.')
+      setApplying(false)
+    }
+  }
+
   return <div className="modal-backdrop" onMouseDown={close}><div className="modal" onMouseDown={e => e.stopPropagation()}>
     <div className="modal-head"><div><span className="modal-icon"><CloudUpload /></span><div><h2>Import team data</h2><p>Preview and validate changes before anything is updated.</p></div></div><button className="icon-button" onClick={close}><X /></button></div>
-    <div className="steps"><span className="active">1 <b>Select workbook</b></span><i /><span>2 <b>Validate</b></span><i /><span>3 <b>Save to SQLite</b></span></div>
-    <div className="source-options"><div className="source active"><FileText /><span><b>Offline Excel workbook</b><small>Employees, assessments, evidence, goals, and actions</small></span><Check /></div></div>
-    <div className="sample-downloads"><span>Start here:</span><a href="./mock-data/talent-compass-template.xlsx" download>Download Excel template</a></div>
-    <label className={`drop-zone ${fileName ? 'has-file' : ''}`}><input type="file" accept=".xlsx" onChange={chooseFile} /><Upload /><strong>{fileName || 'Choose your completed Excel workbook'}</strong><span>{fileName ? 'Ready to validate and migrate into SQLite' : 'XLSX · used only as an import source'}</span></label>
-    <label className="photo-picker"><input type="file" accept="image/*" multiple onChange={choosePhotos} /><span><b>{photoCount ? `${photoCount} local photos selected` : 'Optional: select employee photos'}</b><small>Photo filenames must match the photo_file column.</small></span></label>
-    <div className="import-rule"><ShieldCheck /><span><b>Offline SQLite mode.</b> Validated data is stored transactionally on this device. The workbook remains an optional migration and bulk-import source.</span></div>
-    <div className="modal-actions"><button className="secondary" onClick={close}>Cancel</button><button className="primary" disabled={!fileName} onClick={importWorkbook}>Validate & load workbook <ChevronRight size={16} /></button></div>
+    <div className="source-options">
+      <button type="button" className={`source ${source === 'excel' ? 'active' : ''}`} onClick={() => { setSource('excel'); setError('') }}><FileText /><span><b>Offline Excel workbook</b><small>Employees, assessments, evidence, goals, and actions</small></span>{source === 'excel' && <Check />}</button>
+      <button type="button" className={`source ${source === 'workiq' ? 'active' : ''}`} onClick={() => { setSource('workiq'); setError('') }}><Users /><span><b>Copilot + WorkIQ</b><small>{isFirstImport ? 'Create My team from direct reports' : 'Update matching employees’ level and tenure at level'}</small></span>{source === 'workiq' && <Check />}</button>
+    </div>
+    {source === 'excel' ? <>
+      <div className="steps"><span className="active">1 <b>Select workbook</b></span><i /><span>2 <b>Validate</b></span><i /><span>3 <b>Save to SQLite</b></span></div>
+      <div className="sample-downloads"><span>Start here:</span><a href="./mock-data/talent-compass-template.xlsx" download>Download Excel template</a></div>
+      <label className={`drop-zone ${fileName ? 'has-file' : ''}`}><input type="file" accept=".xlsx" onChange={chooseFile} /><Upload /><strong>{fileName || 'Choose your completed Excel workbook'}</strong><span>{fileName ? 'Ready to validate and migrate into SQLite' : 'XLSX · used only as an import source'}</span></label>
+      <label className="photo-picker"><input type="file" accept="image/*" multiple onChange={choosePhotos} /><span><b>{photoCount ? `${photoCount} local photos selected` : 'Optional: select employee photos'}</b><small>Photo filenames must match the photo_file column.</small></span></label>
+      <div className="import-rule"><ShieldCheck /><span><b>Offline SQLite mode.</b> Validated data is stored transactionally on this device. The workbook remains an optional migration and bulk-import source.</span></div>
+      <div className="modal-actions"><button className="secondary" onClick={close}>Cancel</button><button className="primary" disabled={!fileName} onClick={() => void importWorkbook()}>Validate & load workbook <ChevronRight size={16} /></button></div>
+    </> : <>
+      <div className="workiq-import">
+        <div className="import-rule"><ShieldCheck /><span><b>Read-only organizational lookup.</b> Talent Compass runs the authenticated GitHub Copilot CLI locally and asks WorkIQ only for direct-report names, levels, and tenure at level. An AI request is consumed.</span></div>
+        {!workIqEmployees.length && <button type="button" className="workiq-retrieve primary" disabled={retrieving} onClick={() => void retrieve()}>{retrieving ? 'Retrieving from WorkIQ…' : 'Retrieve direct reports'}</button>}
+        {!!workIqEmployees.length && <div className="workiq-preview">
+          <div className="workiq-preview-head"><strong>Retrieved employees</strong><span>{isFirstImport ? `${workIqEmployees.length} will be created` : `${nameMatchCount} of ${workIqEmployees.length} matched · ${updateCount} with updates`}</span></div>
+          {workIqPreview.map(({ employee, match, hasUpdates }) => <div className="workiq-preview-row" key={`${employee.firstName}-${employee.lastName}`}>
+            <div><strong>{employee.firstName} {employee.lastName}</strong><small>{isFirstImport ? 'New My team employee' : match ? `Matches ${match.name}` : 'No exact My team match'}</small></div>
+            <span>{employee.level ?? 'Level unavailable'}</span>
+            <span>{employee.tenureAtLevelMonths === null ? 'Tenure unavailable' : `${employee.tenureAtLevelMonths} months`}</span>
+            <em className={isFirstImport || match && hasUpdates ? 'matched' : ''}>{isFirstImport ? 'Will create' : match && hasUpdates ? 'Will update' : match ? 'No values' : 'Skipped'}</em>
+          </div>)}
+          <button type="button" className="text-button workiq-refresh" onClick={() => void retrieve()} disabled={retrieving}>{retrieving ? 'Refreshing…' : 'Retrieve again'}</button>
+        </div>}
+        {error && <div className="drawer-error"><CircleAlert size={15} />{error}</div>}
+      </div>
+      <div className="modal-actions"><button className="secondary" onClick={close}>Cancel</button><button className="primary" disabled={!updateCount || applying || retrieving} onClick={() => void apply()}>{applying ? (isFirstImport ? 'Creating…' : 'Updating…') : isFirstImport ? `Create ${updateCount || ''} ${updateCount === 1 ? 'employee' : 'employees'}` : `Update ${updateCount || ''} matched ${updateCount === 1 ? 'employee' : 'employees'}`}</button></div>
+    </>}
   </div></div>
 }
 
