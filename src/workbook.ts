@@ -6,10 +6,10 @@ export type Person = {
   initials: string
   role: string
   level: string
-  tenureMonths: number
-  lastRewardPercent: 0 | 70 | 100 | 140 | 200
+  tenureMonths: number | null
+  lastRewardPercent: 0 | 70 | 100 | 140 | 200 | null
   discipline: string
-  status: 'On track' | 'Needs attention' | 'Connect due'
+  status: 'On track' | 'Needs attention' | 'Connect due' | 'Not available'
   goals: string
   actions: number
   updated: string
@@ -135,14 +135,16 @@ export async function importTalentWorkbook(file: File, photoFiles: File[]) {
     const initials = text(employee.initials) || fullName.split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase()
     const photo = photoMap.get(text(employee.photo_file).toLowerCase())
     const statusText = text(employee.connect_status)
-    const status: Person['status'] = statusText === 'Needs attention' || statusText === 'Connect due' ? statusText : 'On track'
+    const status: Person['status'] = statusText === 'Needs attention' || statusText === 'Connect due' || statusText === 'Not available'
+      ? statusText
+      : 'On track'
     const completedGoals = goalRows.filter(row => ['complete', 'completed'].includes(text(row.status).toLowerCase())).length
-    const tenureMonths = number(employee.tenure_months, Number.NaN)
-    const lastRewardPercent = number(employee.last_reward_percent, Number.NaN)
-    if (!Number.isInteger(tenureMonths) || tenureMonths < 0) {
+    const tenureMonths = text(employee.tenure_months) ? number(employee.tenure_months, Number.NaN) : null
+    const lastRewardPercent = text(employee.last_reward_percent) ? number(employee.last_reward_percent, Number.NaN) : null
+    if (tenureMonths !== null && (!Number.isInteger(tenureMonths) || tenureMonths < 0)) {
       throw new Error(`tenure_months for ${employeeId} must be a non-negative whole number.`)
     }
-    if (![0, 70, 100, 140, 200].includes(lastRewardPercent)) {
+    if (lastRewardPercent !== null && ![0, 70, 100, 140, 200].includes(lastRewardPercent)) {
       throw new Error(`last_reward_percent for ${employeeId} must be 0, 70, 100, 140, or 200.`)
     }
 
@@ -152,7 +154,7 @@ export async function importTalentWorkbook(file: File, photoFiles: File[]) {
       name: fullName || `Employee ${id}`,
       initials,
       role: text(employee.role),
-      level: `Level ${text(employee.current_level)}`,
+      level: text(employee.current_level) ? `Level ${text(employee.current_level)}` : 'Level not available',
       tenureMonths,
       lastRewardPercent: lastRewardPercent as Person['lastRewardPercent'],
       discipline: text(employee.discipline),

@@ -9,6 +9,8 @@ Manager-only visual workspace for tracking employee impact, goals, growth, chall
 - npm 10 or newer
 - Git
 
+The optional Copilot + WorkIQ team update also requires GitHub Copilot CLI with an authenticated WorkIQ MCP connection.
+
 ## Install from GitHub
 
 ```bash
@@ -40,6 +42,22 @@ npm run package:desktop
 ```
 
 The application opens as a desktop window. It has no API connection, application token, client secret, or local credential file.
+
+## Copilot + WorkIQ team update
+
+From **Data ingestion**, select **Copilot + WorkIQ** to retrieve direct-report names, levels, and tenure at level through the locally authenticated GitHub Copilot CLI. Talent Compass always previews the results. When the database has no employees, the retrieved list can create the initial My team roster; fields WorkIQ does not provide are explicitly marked unavailable. When a roster already exists, only exact normalized full-name matches with available level or tenure values can be updated.
+
+The app uses non-interactive JSONL output, disables user prompts, limits available tools to WorkIQ, and invokes the executable directly without a shell. This is the equivalent command shape:
+
+```bash
+copilot --silent --output-format json \
+  --prompt "Use WorkIQ to retrieve only my direct reports..." \
+  --no-color --available-tools=workiq-ask,workiq-fetch \
+  --allow-all-tools --no-ask-user --no-custom-instructions \
+  --no-remote --no-remote-export --stream off
+```
+
+The retrieval consumes a Copilot AI request. Retrieved employee information remains in the local preview until the user applies matching updates to SQLite.
 
 Talent Compass stores its live data in a local SQLite database under Electron's operating-system application-data directory. SQLite transactions, full synchronization, and write-ahead logging protect updates from partial writes.
 
@@ -145,8 +163,8 @@ Enter scores from `0` to `5`, including decimals when useful.
 
 The Employees sheet also includes:
 
-- `tenure_months` — non-negative whole number
-- `last_reward_percent` — one of `0`, `70`, `100`, `140`, or `200`
+- `tenure_months` — non-negative whole number, or blank when unavailable
+- `last_reward_percent` — one of `0`, `70`, `100`, `140`, or `200`, or blank when unavailable
 
 The Evidence sheet includes an optional `score` column. Use a value from `0` to `5` for Positive impact and Area for improvement records; leave it blank for Promotion evidence.
 

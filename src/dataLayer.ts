@@ -13,6 +13,7 @@ export const talentData = {
   listActions: () => desktopApi().listActions(),
   saveAction: (action: ActionInput) => desktopApi().saveAction(action),
   replaceActionsFromSnapshot: (snapshot: TalentSnapshot) => desktopApi().replaceActionsFromSnapshot(snapshot),
+  retrieveDirectReports: () => desktopApi().retrieveDirectReports(),
   backup: () => desktopApi().backupDatabase(),
   connectionInfo: () => desktopApi().connectionInfo(),
   exportEmployeePdf: (employeeName: string) => desktopApi().exportEmployeePdf(employeeName),

@@ -2,6 +2,7 @@ const { app, BrowserWindow, dialog, ipcMain } = require('electron')
 const { copyFileSync, writeFileSync } = require('node:fs')
 const path = require('node:path')
 const { loadConfig } = require('./config.cjs')
+const { retrieveDirectReports } = require('./copilot-workiq.cjs')
 const { TalentCompassStore } = require('./data-store.cjs')
 
 let store
@@ -13,6 +14,7 @@ function registerStorageHandlers() {
   ipcMain.handle('actions:list', () => store.listActions())
   ipcMain.handle('actions:save', (_event, action) => store.saveAction(action))
   ipcMain.handle('actions:replace-from-snapshot', (_event, snapshot) => store.replaceActionsFromSnapshot(snapshot))
+  ipcMain.handle('workiq:direct-reports', () => retrieveDirectReports())
   ipcMain.handle('storage:connection-info', () => ({
     databasePath: connectionConfig.databasePath,
     configPath: connectionConfig.configPath,
