@@ -164,7 +164,12 @@ Enter scores from `0` to `5`, including decimals when useful.
 The Employees sheet also includes:
 
 - `tenure_months` — non-negative whole number, or blank when unavailable
+- `position_start_date` — optional `YYYY-MM-DD` date used to automatically advance months in the current position; when omitted, importing `tenure_months` derives this date
 - `last_reward_percent` — one of `0`, `70`, `100`, `140`, or `200`, or blank when unavailable
+
+Employee profiles also let managers edit months in the current position directly. Talent Compass stores the corresponding position start date so the displayed month count increases automatically over time.
+
+Promotion cases can include a managed recommender list (full name and title) and locally stored PDF or Word recommendation documents. Uploaded documents are copied into SQLite, limited to 20 MB each, and can be opened or deleted from the employee profile.
 
 The Evidence sheet includes an optional `score` column. Use a value from `0` to `5` for Positive impact and Area for improvement records; leave it blank for Promotion evidence.
 
