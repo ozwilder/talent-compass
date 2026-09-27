@@ -1,5 +1,5 @@
-const { app, BrowserWindow, dialog, ipcMain } = require('electron')
-const { copyFileSync, writeFileSync } = require('node:fs')
+const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron')
+const { copyFileSync, mkdirSync, readFileSync, writeFileSync } = require('node:fs')
 const path = require('node:path')
 const { loadConfig } = require('./config.cjs')
 const { retrieveDirectReports } = require('./copilot-workiq.cjs')
@@ -19,6 +19,52 @@ function registerStorageHandlers() {
     databasePath: connectionConfig.databasePath,
     configPath: connectionConfig.configPath,
   }))
+  ipcMain.handle('recommendations:documents:list', (_event, employeeId) =>
+    store.listRecommendationDocuments(employeeId))
+  ipcMain.handle('recommendations:documents:add', async (_event, employeeId) => {
+    const result = await dialog.showOpenDialog({
+      title: 'Add recommendation document',
+      properties: ['openFile'],
+      filters: [
+        { name: 'Recommendation documents', extensions: ['pdf', 'doc', 'docx'] },
+      ],
+    })
+    if (result.canceled || !result.filePaths[0]) return null
+    const filePath = result.filePaths[0]
+    const fileData = readFileSync(filePath)
+    if (fileData.length > 20 * 1024 * 1024) {
+      throw new Error('Recommendation documents must be 20 MB or smaller.')
+    }
+    const extension = path.extname(filePath).toLowerCase()
+    const mimeTypes = {
+      '.pdf': 'application/pdf',
+      '.doc': 'application/msword',
+      '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    }
+    return store.addRecommendationDocument(employeeId, {
+      fileName: path.basename(filePath),
+      mimeType: mimeTypes[extension] ?? 'application/octet-stream',
+      fileData,
+    })
+  })
+  ipcMain.handle('recommendations:documents:open', async (_event, documentId) => {
+    const document = store.getRecommendationDocument(documentId)
+    const documentDirectory = path.join(app.getPath('temp'), 'talent-compass-recommendations')
+    mkdirSync(documentDirectory, { recursive: true })
+    const safeName = document.fileName.replace(/[^a-zA-Z0-9._-]+/g, '-')
+    const filePath = path.join(documentDirectory, `${document.id}-${safeName}`)
+    writeFileSync(filePath, document.fileData)
+    const error = await shell.openPath(filePath)
+    if (error) throw new Error(`The recommendation document could not be opened: ${error}`)
+  })
+  ipcMain.handle('recommendations:documents:delete', (_event, documentId) =>
+    store.deleteRecommendationDocument(documentId))
+  ipcMain.handle('recommendations:recommenders:list', (_event, employeeId) =>
+    store.listRecommenders(employeeId))
+  ipcMain.handle('recommendations:recommenders:save', (_event, recommender) =>
+    store.saveRecommender(recommender))
+  ipcMain.handle('recommendations:recommenders:delete', (_event, recommenderId) =>
+    store.deleteRecommender(recommenderId))
 
   ipcMain.handle('storage:backup', async () => {
     const result = await dialog.showSaveDialog({

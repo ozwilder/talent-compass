@@ -26,6 +26,28 @@ export type TalentSnapshot = {
   profiles: Record<number, Profile>
 }
 
+export type RecommendationDocument = {
+  id: string
+  employeeId: number
+  fileName: string
+  mimeType: string
+  sizeBytes: number
+  uploadedAt: string
+}
+
+export type Recommender = {
+  id: string
+  employeeId: number
+  fullName: string
+  title: string
+  createdAt: string
+  updatedAt: string
+}
+
+export type RecommenderInput = Pick<Recommender, 'employeeId' | 'fullName' | 'title'> & {
+  id?: string
+}
+
 declare global {
   interface Window {
     talentCompass?: {
@@ -38,6 +60,13 @@ declare global {
       backupDatabase: () => Promise<string | null>
       connectionInfo: () => Promise<{ databasePath: string; configPath: string }>
       exportEmployeePdf: (employeeName: string) => Promise<string | null>
+      listRecommendationDocuments: (employeeId: number) => Promise<RecommendationDocument[]>
+      addRecommendationDocument: (employeeId: number) => Promise<RecommendationDocument | null>
+      openRecommendationDocument: (documentId: string) => Promise<void>
+      deleteRecommendationDocument: (documentId: string) => Promise<void>
+      listRecommenders: (employeeId: number) => Promise<Recommender[]>
+      saveRecommender: (recommender: RecommenderInput) => Promise<Recommender>
+      deleteRecommender: (recommenderId: string) => Promise<void>
     }
   }
 }

@@ -1,4 +1,5 @@
 import readXlsxFile from 'read-excel-file/browser'
+import { positionStartDateForMonths } from './tenure'
 
 export type Person = {
   id: number
@@ -7,6 +8,7 @@ export type Person = {
   role: string
   level: string
   tenureMonths: number | null
+  positionStartDate?: string
   lastRewardPercent: 0 | 70 | 100 | 140 | 200 | null
   discipline: string
   status: 'On track' | 'Needs attention' | 'Connect due' | 'Not available'
@@ -140,12 +142,18 @@ export async function importTalentWorkbook(file: File, photoFiles: File[]) {
       : 'On track'
     const completedGoals = goalRows.filter(row => ['complete', 'completed'].includes(text(row.status).toLowerCase())).length
     const tenureMonths = text(employee.tenure_months) ? number(employee.tenure_months, Number.NaN) : null
+    const suppliedPositionStartDate = text(employee.position_start_date)
     const lastRewardPercent = text(employee.last_reward_percent) ? number(employee.last_reward_percent, Number.NaN) : null
     if (tenureMonths !== null && (!Number.isInteger(tenureMonths) || tenureMonths < 0)) {
       throw new Error(`tenure_months for ${employeeId} must be a non-negative whole number.`)
     }
     if (lastRewardPercent !== null && ![0, 70, 100, 140, 200].includes(lastRewardPercent)) {
       throw new Error(`last_reward_percent for ${employeeId} must be 0, 70, 100, 140, or 200.`)
+    }
+    if (suppliedPositionStartDate &&
+      (!/^\d{4}-\d{2}-\d{2}$/.test(suppliedPositionStartDate) ||
+        Number.isNaN(new Date(`${suppliedPositionStartDate}T00:00:00`).getTime()))) {
+      throw new Error(`position_start_date for ${employeeId} must be a valid YYYY-MM-DD date.`)
     }
 
     const id = index + 1
@@ -156,6 +164,8 @@ export async function importTalentWorkbook(file: File, photoFiles: File[]) {
       role: text(employee.role),
       level: text(employee.current_level) ? `Level ${text(employee.current_level)}` : 'Level not available',
       tenureMonths,
+      positionStartDate: suppliedPositionStartDate ||
+        (tenureMonths === null ? undefined : positionStartDateForMonths(tenureMonths)),
       lastRewardPercent: lastRewardPercent as Person['lastRewardPercent'],
       discipline: text(employee.discipline),
       status,

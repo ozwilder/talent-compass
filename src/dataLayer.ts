@@ -1,4 +1,4 @@
-import type { ActionInput, TalentSnapshot } from './electron'
+import type { ActionInput, RecommenderInput, TalentSnapshot } from './electron'
 
 const desktopApi = () => {
   if (!window.talentCompass) {
@@ -17,4 +17,11 @@ export const talentData = {
   backup: () => desktopApi().backupDatabase(),
   connectionInfo: () => desktopApi().connectionInfo(),
   exportEmployeePdf: (employeeName: string) => desktopApi().exportEmployeePdf(employeeName),
+  listRecommendationDocuments: (employeeId: number) => desktopApi().listRecommendationDocuments(employeeId),
+  addRecommendationDocument: (employeeId: number) => desktopApi().addRecommendationDocument(employeeId),
+  openRecommendationDocument: (documentId: string) => desktopApi().openRecommendationDocument(documentId),
+  deleteRecommendationDocument: (documentId: string) => desktopApi().deleteRecommendationDocument(documentId),
+  listRecommenders: (employeeId: number) => desktopApi().listRecommenders(employeeId),
+  saveRecommender: (recommender: RecommenderInput) => desktopApi().saveRecommender(recommender),
+  deleteRecommender: (recommenderId: string) => desktopApi().deleteRecommender(recommenderId),
 }

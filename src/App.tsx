@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent } from 'react'
 import {
   Check, ChevronDown, ChevronRight, CircleAlert,
@@ -14,7 +14,10 @@ import './App.css'
 import { talentData } from './dataLayer'
 import { exportTalentWorkbook } from './exportWorkbook'
 import { importTalentWorkbook } from './workbook'
-import type { ActionInput, ActionItem, WorkIqEmployee } from './electron'
+import { positionStartDateForMonths, tenureMonthsFor } from './tenure'
+import type {
+  ActionInput, ActionItem, RecommendationDocument, Recommender, RecommenderInput, WorkIqEmployee,
+} from './electron'
 import type { FeedbackEntry, Person, Profile } from './workbook'
 
 const people: Person[] = [
@@ -52,6 +55,9 @@ type EvidenceInput = {
   date: string
 }
 
+type NoticeTone = 'success' | 'error'
+type Notify = (message: string, tone?: NoticeTone) => void
+
 const makeAssessment = (scores: number[], evidence: number[]) => dimensions.map((dimension, index) => ({
   dimension,
   current: scores[index],
@@ -73,6 +79,12 @@ const normalizeProfiles = (storedProfiles: Record<number, Profile>) => Object.fr
     })),
   }]),
 ) as Record<number, Profile>
+
+const normalizePeople = (storedPeople: Person[]) => storedPeople.map(person => ({
+  ...person,
+  positionStartDate: person.positionStartDate ??
+    (person.tenureMonths === null ? undefined : positionStartDateForMonths(person.tenureMonths)),
+}))
 
 const emptyProfile = (): Profile => ({
   assessment: dimensions.map(dimension => ({
@@ -255,8 +267,9 @@ function App() {
   const [query, setQuery] = useState('')
   const [importOpen, setImportOpen] = useState(false)
   const [evidenceOpen, setEvidenceOpen] = useState(false)
+  const [tenureOpen, setTenureOpen] = useState(false)
   const [categoryOpen, setCategoryOpen] = useState<string | null>(null)
-  const [toast, setToast] = useState('')
+  const [toast, setToast] = useState<{ message: string; tone: NoticeTone } | null>(null)
   const [mobileNav, setMobileNav] = useState(false)
   const [fileName, setFileName] = useState('')
   const [workbookFile, setWorkbookFile] = useState<File | null>(null)
@@ -270,10 +283,11 @@ function App() {
         if (!mounted) return
         if (stored) {
           const normalizedProfiles = normalizeProfiles(stored.profiles)
-          setTeam(stored.people)
+          const normalizedPeople = normalizePeople(stored.people)
+          setTeam(normalizedPeople)
           setProfileData(normalizedProfiles)
-          setSelected(stored.people[0] ?? null)
-          await talentData.save({ people: stored.people, profiles: normalizedProfiles })
+          setSelected(normalizedPeople[0] ?? null)
+          await talentData.save({ people: normalizedPeople, profiles: normalizedProfiles })
         } else {
           await talentData.save({ people: [], profiles: {} })
           if (!mounted) return
@@ -285,7 +299,10 @@ function App() {
         if (mounted) setActionItems(storedActions)
       } catch (error) {
         if (!mounted) return
-        setToast(error instanceof Error ? error.message : 'SQLite data could not be loaded.')
+        setToast({
+          message: error instanceof Error ? error.message : 'SQLite data could not be loaded.',
+          tone: 'error',
+        })
       }
     }
     void loadStoredData()
@@ -297,10 +314,10 @@ function App() {
   const filtered = useMemo(() => team.filter(p =>
     `${p.name} ${p.role} ${p.level}`.toLowerCase().includes(query.toLowerCase())), [query, team])
 
-  const notify = (message: string) => {
-    setToast(message)
-    window.setTimeout(() => setToast(''), 2600)
-  }
+  const notify = useCallback((message: string, tone: NoticeTone = 'success') => {
+    setToast({ message, tone })
+    window.setTimeout(() => setToast(null), 2600)
+  }, [])
 
   const chooseFile = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
@@ -345,6 +362,9 @@ function App() {
           role: 'Role not available',
           level: employee.level ? normalizeWorkIqLevel(employee.level) : 'Level not available',
           tenureMonths: employee.tenureAtLevelMonths,
+          positionStartDate: employee.tenureAtLevelMonths === null
+            ? undefined
+            : positionStartDateForMonths(employee.tenureAtLevelMonths),
           lastRewardPercent: null,
           discipline: 'Discipline not available',
           status: 'Not available',
@@ -379,6 +399,9 @@ function App() {
         ...person,
         level: retrieved.level ? normalizeWorkIqLevel(retrieved.level) : person.level,
         tenureMonths: retrieved.tenureAtLevelMonths ?? person.tenureMonths,
+        positionStartDate: retrieved.tenureAtLevelMonths === null
+          ? person.positionStartDate
+          : positionStartDateForMonths(retrieved.tenureAtLevelMonths),
       }
     })
     if (!matchedCount) throw new Error('No matched employee had a level or tenure-at-level value to update.')
@@ -522,6 +545,21 @@ function App() {
     })
   }
 
+  const saveTenure = async (employeeId: number, months: number) => {
+    const nextTeam = team.map(person => person.id === employeeId
+      ? {
+          ...person,
+          tenureMonths: months,
+          positionStartDate: positionStartDateForMonths(months),
+        }
+      : person)
+    await talentData.save({ people: nextTeam, profiles: profileData })
+    setTeam(nextTeam)
+    setSelected(nextTeam.find(person => person.id === employeeId) ?? null)
+    setTenureOpen(false)
+    notify('Months in position updated')
+  }
+
   const openActionCount = actionItems.filter(item => item.status !== 'completed').length
 
   return (
@@ -559,7 +597,7 @@ function App() {
 
       <main>
         {active === 'person' && selected ? (
-          <EmployeeDetail person={selected} profile={profileData[selected.id]} openEvidence={() => setEvidenceOpen(true)} openCategory={setCategoryOpen} deleteFeedback={entryIds => deleteFeedback(selected.id, entryIds)} notify={notify} />
+          <EmployeeDetail person={selected} profile={profileData[selected.id]} openEvidence={() => setEvidenceOpen(true)} openTenure={() => setTenureOpen(true)} openCategory={setCategoryOpen} deleteFeedback={entryIds => deleteFeedback(selected.id, entryIds)} notify={notify} />
         ) : active === 'actions' ? (
           <ActionsPage people={team} actions={actionItems} onSave={saveAction} notify={notify} />
         ) : (
@@ -616,6 +654,11 @@ function App() {
           notify(error instanceof Error ? error.message : 'Evidence could not be saved to SQLite.')
         }
       }} />}
+      {tenureOpen && selected && <TenureDrawer
+        person={selected}
+        close={() => setTenureOpen(false)}
+        onSave={months => saveTenure(selected.id, months)}
+      />}
       {categoryOpen && selected && <CategoryFeedbackDrawer
         category={categoryOpen}
         profile={profileData[selected.id]}
@@ -623,7 +666,9 @@ function App() {
         onDelete={entryId => deleteFeedback(selected.id, [entryId])}
         onUpdate={(entryId, description, score) => updateFeedback(selected.id, entryId, description, score)}
       />}
-      {toast && <div className="toast" role="status"><Check size={18} />{toast}</div>}
+      {toast && <div className={`toast ${toast.tone}`} role={toast.tone === 'error' ? 'alert' : 'status'}>
+        {toast.tone === 'error' ? <CircleAlert size={18} /> : <Check size={18} />}{toast.message}
+      </div>}
     </div>
   )
 }
@@ -671,13 +716,14 @@ function Overview({ filtered, teamCount, actions, query, setQuery, selectPerson,
   </div>
 }
 
-function EmployeeDetail({ person, profile, openEvidence, openCategory, deleteFeedback, notify }: {
+function EmployeeDetail({ person, profile, openEvidence, openTenure, openCategory, deleteFeedback, notify }: {
   person: Person
   profile: Profile
   openEvidence: () => void
+  openTenure: () => void
   openCategory: (category: string) => void
   deleteFeedback: (entryIds: string[]) => Promise<void>
-  notify: (message: string) => void
+  notify: Notify
 }) {
   const evidenceTotal = profile.assessment.reduce((sum, item) => sum + item.evidence, 0)
   const sufficientDimensions = profile.assessment.filter(item => item.evidence >= 3).length
@@ -705,7 +751,7 @@ function EmployeeDetail({ person, profile, openEvidence, openCategory, deleteFee
       const savedPath = await talentData.exportEmployeePdf(person.name)
       if (savedPath) notify('Offline PDF snapshot saved')
     } catch (error) {
-      notify(error instanceof Error ? error.message : 'The PDF snapshot could not be created.')
+      notify(error instanceof Error ? error.message : 'The PDF snapshot could not be created.', 'error')
     } finally {
       collapsedDetails.forEach(detail => {
         detail.open = false
@@ -724,7 +770,7 @@ function EmployeeDetail({ person, profile, openEvidence, openCategory, deleteFee
       `- **Role:** ${person.role}`,
       `- **Discipline:** ${person.discipline}`,
       `- **Level:** ${person.level}`,
-      `- **Tenure at level:** ${person.tenureMonths === null ? 'Not available' : `${person.tenureMonths} months`}`,
+      `- **Time in current position:** ${tenureMonthsFor(person) === null ? 'Not available' : `${tenureMonthsFor(person)} months`}`,
       `- **Last Reward:** ${person.lastRewardPercent === null ? 'Not available' : `${person.lastRewardPercent}%`}`,
       `- **Last updated:** ${person.updated}, 2026`,
       '',
@@ -771,7 +817,7 @@ function EmployeeDetail({ person, profile, openEvidence, openCategory, deleteFee
     <div className="breadcrumb"><Home size={14} /> My team <ChevronRight size={13} /> <span>{person.name}</span></div>
     <section className="employee-header">
       <Avatar person={person} large />
-      <div className="employee-name"><div><h1>{person.name}</h1><span className="level">{formatLevel(person.level)}</span><span className="employee-fact"><b>Tenure at level</b>{person.tenureMonths === null ? 'Not available' : `${person.tenureMonths} months`}</span><span className="employee-fact reward"><b>Last Reward</b>{person.lastRewardPercent === null ? 'Not available' : `${person.lastRewardPercent}%`}</span></div><p>{person.role} · {person.discipline}</p><small>Last updated {person.updated}, 2026</small></div>
+      <div className="employee-name"><div><h1>{person.name}</h1><span className="level">{formatLevel(person.level)}</span><button className="employee-fact tenure-edit" type="button" onClick={openTenure} title="Edit time in current position"><b>Time in position</b>{tenureMonthsFor(person) === null ? 'Not available' : `${tenureMonthsFor(person)} months`}<Pencil size={11} /></button><span className="employee-fact reward"><b>Last Reward</b>{person.lastRewardPercent === null ? 'Not available' : `${person.lastRewardPercent}%`}</span></div><p>{person.role} · {person.discipline}</p><small>Last updated {person.updated}, 2026</small></div>
       <div className="employee-actions"><span className="confidential"><ShieldCheck size={14} /> Manager confidential</span><button className="secondary pdf-download" type="button" disabled={exportingPdf} onClick={() => void downloadPdf()}><Download size={16} /> {exportingPdf ? 'Creating PDF…' : 'Download PDF'}</button><button className="primary" onClick={openEvidence}><Plus size={17} /> Add evidence</button></div>
     </section>
     <section className="panel assessment-panel">
@@ -815,12 +861,218 @@ function EmployeeDetail({ person, profile, openEvidence, openCategory, deleteFee
         {profile.assessment.map(a => <button key={a.dimension} onClick={() => openCategory(a.dimension)} aria-label={`View ${a.dimension} feedback`}><span>{a.dimension}</span><b>{a.current.toFixed(1)}</b><em>{a.label}</em><small>{a.evidence} evidence items</small><ChevronRight size={15} /></button>)}
       </div>
     </section>
-    <section className="summary-grid">
+    <section className="summary-grid profile-summaries">
       <SummaryCard title="Positive impact" icon={<TrendingUp />} tone="positive" classification="positive" items={profile.positive} entries={profile.feedbackEntries ?? []} onDelete={deleteFeedback} />
       <SummaryCard title="Areas for improvement" icon={<Target />} tone="improve" classification="improve" items={profile.improve} entries={profile.feedbackEntries ?? []} onDelete={deleteFeedback} />
+    </section>
+    <section className="promotion-grid">
       <SummaryCard title="Promotion case" icon={<Sparkles />} tone="promotion" classification="promotion" items={profile.promotion} entries={profile.feedbackEntries ?? []} badge={profile.readiness} onDelete={deleteFeedback} />
+      <PromotionSupport employeeId={person.id} notify={notify} />
     </section>
   </div>
+}
+
+function formatFileSize(sizeBytes: number) {
+  if (sizeBytes < 1024 * 1024) return `${Math.max(1, Math.round(sizeBytes / 1024))} KB`
+  return `${(sizeBytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function PromotionSupport({ employeeId, notify }: { employeeId: number; notify: Notify }) {
+  const [documents, setDocuments] = useState<RecommendationDocument[]>([])
+  const [recommenders, setRecommenders] = useState<Recommender[]>([])
+  const [editing, setEditing] = useState<Recommender | null>(null)
+  const [adding, setAdding] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
+  const [busyAction, setBusyAction] = useState('')
+
+  useEffect(() => {
+    let mounted = true
+    setLoading(true)
+    setLoadError('')
+    Promise.all([
+      talentData.listRecommendationDocuments(employeeId),
+      talentData.listRecommenders(employeeId),
+    ]).then(([nextDocuments, nextRecommenders]) => {
+      if (!mounted) return
+      setDocuments(nextDocuments)
+      setRecommenders(nextRecommenders)
+      setLoading(false)
+    }).catch(error => {
+      if (!mounted) return
+      const message = error instanceof Error ? error.message : 'Promotion support details could not be loaded.'
+      setLoadError(message)
+      setLoading(false)
+      notify(message, 'error')
+    })
+    return () => {
+      mounted = false
+    }
+  }, [employeeId, notify, reloadKey])
+
+  const addDocument = async () => {
+    setBusyAction('add-document')
+    try {
+      const document = await talentData.addRecommendationDocument(employeeId)
+      if (!document) return
+      setDocuments(current => [document, ...current])
+      notify('Recommendation document added')
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Recommendation document could not be added.', 'error')
+    } finally {
+      setBusyAction('')
+    }
+  }
+
+  const deleteDocument = async (document: RecommendationDocument) => {
+    if (!window.confirm(`Delete "${document.fileName}"? This cannot be undone.`)) return
+    setBusyAction(`delete-document-${document.id}`)
+    try {
+      await talentData.deleteRecommendationDocument(document.id)
+      setDocuments(current => current.filter(item => item.id !== document.id))
+      notify('Recommendation document deleted')
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Recommendation document could not be deleted.', 'error')
+    } finally {
+      setBusyAction('')
+    }
+  }
+
+  const openDocument = async (documentId: string) => {
+    setBusyAction(`open-document-${documentId}`)
+    try {
+      await talentData.openRecommendationDocument(documentId)
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Recommendation document could not be opened.', 'error')
+    } finally {
+      setBusyAction('')
+    }
+  }
+
+  const saveRecommender = async (input: RecommenderInput) => {
+    setBusyAction(input.id ? `save-recommender-${input.id}` : 'add-recommender')
+    try {
+      const saved = await talentData.saveRecommender(input)
+      setRecommenders(current => current.some(item => item.id === saved.id)
+        ? current.map(item => item.id === saved.id ? saved : item)
+        : [...current, saved])
+      setEditing(null)
+      setAdding(false)
+      notify(input.id ? 'Recommender updated' : 'Recommender added')
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Recommender could not be saved.', 'error')
+      throw error
+    } finally {
+      setBusyAction('')
+    }
+  }
+
+  const deleteRecommender = async (recommender: Recommender) => {
+    if (!window.confirm(`Delete recommender "${recommender.fullName}"? This cannot be undone.`)) return
+    setBusyAction(`delete-recommender-${recommender.id}`)
+    try {
+      await talentData.deleteRecommender(recommender.id)
+      setRecommenders(current => current.filter(item => item.id !== recommender.id))
+      notify('Recommender deleted')
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Recommender could not be deleted.', 'error')
+    } finally {
+      setBusyAction('')
+    }
+  }
+
+  return <article className="promotion-support" aria-busy={loading || !!busyAction}>
+    <section>
+      <div className="promotion-support-head"><div><Users size={15} /><h3>Recommenders</h3></div><button type="button" disabled={loading || !!busyAction} onClick={() => { setEditing(null); setAdding(true) }}><Plus size={13} /> Add</button></div>
+      <div className="promotion-support-list">
+        {loading && <p className="promotion-empty">Loading recommenders...</p>}
+        {loadError && <p className="promotion-error">{loadError}<button type="button" onClick={() => setReloadKey(key => key + 1)}>Retry</button></p>}
+        {!loading && !loadError && !recommenders.length && !adding && <p className="promotion-empty">No recommenders added yet.</p>}
+        {recommenders.map(recommender => editing?.id === recommender.id
+          ? <RecommenderForm key={recommender.id} employeeId={employeeId} recommender={recommender} cancel={() => setEditing(null)} save={saveRecommender} />
+          : <div className="recommender-row" key={recommender.id}><div><strong>{recommender.fullName}</strong><small>{recommender.title}</small></div><span><button type="button" disabled={!!busyAction} onClick={() => { setAdding(false); setEditing(recommender) }} aria-label={`Edit ${recommender.fullName}`}><Pencil size={12} /></button><button type="button" disabled={!!busyAction} onClick={() => void deleteRecommender(recommender)} aria-label={`Delete ${recommender.fullName}`}><Trash2 size={12} /></button></span></div>)}
+        {adding && <RecommenderForm employeeId={employeeId} recommender={null} cancel={() => setAdding(false)} save={saveRecommender} />}
+      </div>
+    </section>
+    <section>
+      <div className="promotion-support-head"><div><FileText size={15} /><h3>Recommendation documents</h3></div><button type="button" disabled={loading || !!busyAction} onClick={() => void addDocument()}><Upload size={13} /> Upload</button></div>
+      <div className="promotion-support-list">
+        {loading && <p className="promotion-empty">Loading documents...</p>}
+        {!loading && !loadError && !documents.length && <p className="promotion-empty">Upload PDF or Word recommendation documents, up to 20 MB each.</p>}
+        {documents.map(document => <div className="document-row" key={document.id}><button type="button" disabled={!!busyAction} className="document-open" onClick={() => void openDocument(document.id)}><FileText size={15} /><span><strong>{document.fileName}</strong><small>{formatFileSize(document.sizeBytes)}</small></span></button><button type="button" disabled={!!busyAction} className="document-delete" onClick={() => void deleteDocument(document)} aria-label={`Delete ${document.fileName}`}><Trash2 size={12} /></button></div>)}
+      </div>
+    </section>
+  </article>
+}
+
+function RecommenderForm({ employeeId, recommender, cancel, save }: {
+  employeeId: number
+  recommender: Recommender | null
+  cancel: () => void
+  save: (input: RecommenderInput) => Promise<void>
+}) {
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  return <form className="recommender-form" onSubmit={event => {
+    event.preventDefault()
+    const data = new FormData(event.currentTarget)
+    setSaving(true)
+    setError('')
+    void save({
+      id: recommender?.id,
+      employeeId,
+      fullName: String(data.get('fullName')).trim(),
+      title: String(data.get('title')).trim(),
+    }).catch(saveError => {
+      setError(saveError instanceof Error ? saveError.message : 'Recommender could not be saved.')
+      setSaving(false)
+    })
+  }}>
+    <label>Full name<input name="fullName" defaultValue={recommender?.fullName ?? ''} required /></label>
+    <label>Job title<input name="title" defaultValue={recommender?.title ?? ''} required /></label>
+    {error && <small className="recommender-error">{error}</small>}
+    <div><button type="button" disabled={saving} onClick={cancel}>Cancel</button><button type="submit" disabled={saving}>{saving ? 'Saving...' : 'Save'}</button></div>
+  </form>
+}
+
+function TenureDrawer({ person, close, onSave }: {
+  person: Person
+  close: () => void
+  onSave: (months: number) => Promise<void>
+}) {
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const currentMonths = tenureMonthsFor(person)
+  useEffect(() => {
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close()
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [close])
+  return <div className="drawer-backdrop" onMouseDown={close}><aside className="drawer tenure-drawer" role="dialog" aria-modal="true" aria-labelledby="tenure-drawer-title" onMouseDown={event => event.stopPropagation()}>
+    <div className="modal-head"><div><span className="modal-icon"><Pencil /></span><div><h2 id="tenure-drawer-title">Edit time in current position</h2><p>Set the current value once; it will increase automatically each month.</p></div></div><button className="icon-button" onClick={close} aria-label="Close time in current position editor"><X /></button></div>
+    <form onSubmit={event => {
+      event.preventDefault()
+      const months = Number(new FormData(event.currentTarget).get('months'))
+      if (!Number.isInteger(months) || months < 0) {
+        setError('Enter a non-negative whole number of months.')
+        return
+      }
+      setSaving(true)
+      setError('')
+      void onSave(months).catch(saveError => {
+        setError(saveError instanceof Error ? saveError.message : 'Months in position could not be saved.')
+        setSaving(false)
+      })
+    }}>
+      <label>Months in current position<input autoFocus name="months" type="number" min="0" step="1" defaultValue={currentMonths ?? ''} placeholder="For example, 18" required /></label>
+      <div className="sensitivity-hint"><ShieldCheck /><span>The app stores the calculated position start date and derives the month count from it going forward.</span></div>
+      {error && <div className="drawer-error"><CircleAlert size={15} />{error}</div>}
+      <div className="modal-actions"><button type="button" className="secondary" onClick={close}>Cancel</button><button className="primary" disabled={saving}>{saving ? 'Saving…' : 'Save months'}</button></div>
+    </form>
+  </aside></div>
 }
 
 function SummaryCard({ title, icon, tone, classification, items, entries, badge, onDelete }: {
@@ -893,7 +1145,7 @@ function ActionsPage({ people, actions, onSave, notify }: {
   people: Person[]
   actions: ActionItem[]
   onSave: (action: ActionInput) => Promise<void>
-  notify: (message: string) => void
+  notify: Notify
 }) {
   const [selectedEmployees, setSelectedEmployees] = useState<number[]>([])
   const [drawerOpen, setDrawerOpen] = useState(false)

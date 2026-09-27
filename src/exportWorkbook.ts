@@ -2,6 +2,7 @@ import writeExcelFile from 'write-excel-file/browser'
 import type { SheetData } from 'write-excel-file/browser'
 import type { ActionItem } from './electron'
 import type { Person, Profile } from './workbook'
+import { tenureMonthsFor } from './tenure'
 
 const header = (value: string) => ({
   value,
@@ -28,7 +29,8 @@ export async function exportTalentWorkbook(people: Person[], profiles: Record<nu
     person.role,
     person.discipline,
     person.level.match(/\d{2}/)?.[0] ?? '',
-    person.tenureMonths ?? '',
+    tenureMonthsFor(person) ?? '',
+    person.positionStartDate ?? '',
     person.lastRewardPercent ?? '',
     person.status,
     person.accent,
@@ -112,7 +114,7 @@ export async function exportTalentWorkbook(people: Person[], profiles: Record<nu
   await writeExcelFile([
     {
       sheet: 'Employees',
-      data: sheet(['employee_id', 'full_name', 'initials', 'role', 'discipline', 'current_level', 'tenure_months', 'last_reward_percent', 'connect_status', 'accent', 'photo_file', 'active'], employees),
+      data: sheet(['employee_id', 'full_name', 'initials', 'role', 'discipline', 'current_level', 'tenure_months', 'position_start_date', 'last_reward_percent', 'connect_status', 'accent', 'photo_file', 'active'], employees),
       stickyRowsCount: 1,
     },
     {

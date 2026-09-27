@@ -84,6 +84,27 @@ class TalentCompassStore {
       ON action_items (due_date, entered_at);
       CREATE INDEX IF NOT EXISTS action_items_employee_idx
       ON action_items (employee_id);
+      CREATE TABLE IF NOT EXISTS recommendation_documents (
+        id TEXT PRIMARY KEY,
+        employee_id INTEGER NOT NULL,
+        file_name TEXT NOT NULL,
+        mime_type TEXT NOT NULL,
+        file_data BLOB NOT NULL,
+        size_bytes INTEGER NOT NULL,
+        uploaded_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS recommendation_documents_employee_idx
+      ON recommendation_documents (employee_id, uploaded_at);
+      CREATE TABLE IF NOT EXISTS recommenders (
+        id TEXT PRIMARY KEY,
+        employee_id INTEGER NOT NULL,
+        full_name TEXT NOT NULL,
+        title TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS recommenders_employee_idx
+      ON recommenders (employee_id, created_at);
       CREATE TABLE IF NOT EXISTS app_migrations (
         migration_key TEXT PRIMARY KEY,
         completed_at TEXT NOT NULL
@@ -130,6 +151,12 @@ class TalentCompassStore {
           updatedAt,
         )
       })
+      this.database.exec(`
+        DELETE FROM recommendation_documents
+        WHERE employee_id NOT IN (SELECT employee_id FROM employee_records);
+        DELETE FROM recommenders
+        WHERE employee_id NOT IN (SELECT employee_id FROM employee_records);
+      `)
       this.database.exec('DELETE FROM app_state')
       this.database.exec('COMMIT')
     } catch (error) {
@@ -231,6 +258,7 @@ class TalentCompassStore {
     ).get(employeeId)) {
       throw new Error('Select a valid employee for this action.')
     }
+
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate) || Number.isNaN(new Date(`${dueDate}T00:00:00`).getTime())) {
       throw new Error('Enter a valid action due date.')
     }
@@ -269,6 +297,126 @@ class TalentCompassStore {
       FROM action_items
       WHERE id = ?
     `).get(id)
+  }
+
+  requireEmployee(employeeId) {
+    const normalizedId = Number(employeeId)
+    if (!Number.isInteger(normalizedId) || !this.database.prepare(
+      'SELECT 1 FROM employee_records WHERE employee_id = ?',
+    ).get(normalizedId)) {
+      throw new Error('Select a valid employee.')
+    }
+    return normalizedId
+  }
+
+  listRecommendationDocuments(employeeId) {
+    const normalizedId = this.requireEmployee(employeeId)
+    return this.database.prepare(`
+      SELECT
+        id,
+        employee_id AS employeeId,
+        file_name AS fileName,
+        mime_type AS mimeType,
+        size_bytes AS sizeBytes,
+        uploaded_at AS uploadedAt
+      FROM recommendation_documents
+      WHERE employee_id = ?
+      ORDER BY uploaded_at DESC, file_name ASC
+    `).all(normalizedId)
+  }
+
+  addRecommendationDocument(employeeId, document) {
+    const normalizedId = this.requireEmployee(employeeId)
+    const fileName = String(document?.fileName ?? '').trim()
+    const mimeType = String(document?.mimeType ?? 'application/octet-stream')
+    const fileData = document?.fileData
+    if (!fileName || !Buffer.isBuffer(fileData) || !fileData.length) {
+      throw new Error('Select a valid recommendation document.')
+    }
+    const id = randomUUID()
+    const uploadedAt = new Date().toISOString()
+    this.database.prepare(`
+      INSERT INTO recommendation_documents
+        (id, employee_id, file_name, mime_type, file_data, size_bytes, uploaded_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(id, normalizedId, fileName, mimeType, fileData, fileData.length, uploadedAt)
+    return this.listRecommendationDocuments(normalizedId).find(item => item.id === id)
+  }
+
+  getRecommendationDocument(documentId) {
+    const document = this.database.prepare(`
+      SELECT id, file_name AS fileName, mime_type AS mimeType, file_data AS fileData
+      FROM recommendation_documents
+      WHERE id = ?
+    `).get(String(documentId))
+    if (!document) throw new Error('The recommendation document no longer exists.')
+    return document
+  }
+
+  deleteRecommendationDocument(documentId) {
+    const result = this.database.prepare(
+      'DELETE FROM recommendation_documents WHERE id = ?',
+    ).run(String(documentId))
+    if (!result.changes) throw new Error('The recommendation document no longer exists.')
+  }
+
+  listRecommenders(employeeId) {
+    const normalizedId = this.requireEmployee(employeeId)
+    return this.database.prepare(`
+      SELECT
+        id,
+        employee_id AS employeeId,
+        full_name AS fullName,
+        title,
+        created_at AS createdAt,
+        updated_at AS updatedAt
+      FROM recommenders
+      WHERE employee_id = ?
+      ORDER BY created_at ASC, full_name ASC
+    `).all(normalizedId)
+  }
+
+  saveRecommender(recommender) {
+    const employeeId = this.requireEmployee(recommender?.employeeId)
+    const fullName = String(recommender?.fullName ?? '').trim()
+    const title = String(recommender?.title ?? '').trim()
+    if (!fullName) throw new Error('Recommender full name is required.')
+    if (!title) throw new Error('Recommender title is required.')
+    const id = String(recommender?.id ?? '') || randomUUID()
+    const existing = this.database.prepare(
+      'SELECT created_at AS createdAt FROM recommenders WHERE id = ?',
+    ).get(id)
+    if (recommender?.id && !existing) throw new Error('The recommender no longer exists.')
+    const now = new Date().toISOString()
+    const createdAt = existing?.createdAt ?? now
+    this.database.prepare(`
+      INSERT INTO recommenders
+        (id, employee_id, full_name, title, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        employee_id = excluded.employee_id,
+        full_name = excluded.full_name,
+        title = excluded.title,
+        updated_at = excluded.updated_at
+    `).run(id, employeeId, fullName, title, createdAt, now)
+    return this.database.prepare(`
+      SELECT
+        id,
+        employee_id AS employeeId,
+        full_name AS fullName,
+        title,
+        created_at AS createdAt,
+        updated_at AS updatedAt
+      FROM recommenders
+      WHERE id = ?
+    `).get(id)
+  }
+
+  deleteRecommender(recommenderId) {
+    const result = this.database.prepare(
+      'DELETE FROM recommenders WHERE id = ?',
+    ).run(String(recommenderId))
+    if (!result.changes) throw new Error('The recommender no longer exists.')
   }
 
   checkpoint() {
